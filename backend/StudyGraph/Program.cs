@@ -120,6 +120,8 @@ builder.Services.AddScoped<INoteRepository, NoteRepository>();
 builder.Services.AddScoped<INoteService, NoteService>();
 builder.Services.AddScoped<ITopicAccessRepository, TopicAccessRepository>();
 builder.Services.AddScoped<ITopicAccessService, TopicAccessService>();
+builder.Services.AddScoped<IGraphCatalogRepository, GraphCatalogRepository>();
+builder.Services.AddScoped<IGraphTopicRepository, GraphTopicRepository>();
 
 var app = builder.Build();
 
@@ -139,6 +141,8 @@ app.UseAuthorization();
 
 app.MapAuthEndpoints();
 app.MapStudyTaskEndpoints();
+app.MapGraphCatalogEndpoints();
+app.MapGraphTopicEndpoints();
 
 app.MapGet("/api/health", () =>
     {

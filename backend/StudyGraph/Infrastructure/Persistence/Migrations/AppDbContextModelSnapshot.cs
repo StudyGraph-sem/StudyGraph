@@ -107,6 +107,10 @@ namespace StudyGraph.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(8,2)")
                         .HasColumnName("importance_weight");
 
+                    b.Property<int?>("Level")
+                        .HasColumnType("integer")
+                        .HasColumnName("level");
+
                     b.Property<decimal?>("PositionX")
                         .HasPrecision(12, 3)
                         .HasColumnType("numeric(12,3)")
@@ -138,6 +142,8 @@ namespace StudyGraph.Infrastructure.Persistence.Migrations
                     b.ToTable("topics", null, t =>
                         {
                             t.HasCheckConstraint("ck_topics_importance_weight", "importance_weight > 0");
+
+                            t.HasCheckConstraint("ck_topics_level", "level IS NULL OR level >= 1");
 
                             t.HasCheckConstraint("ck_topics_study_status", "study_status IN ('not_started', 'in_progress', 'completed')");
                         });
