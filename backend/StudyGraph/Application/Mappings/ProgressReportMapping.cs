@@ -1,8 +1,8 @@
 using StudyGraph.Application.DTOs.Responses;
-
 namespace StudyGraph.Application.Mappings;
 
-public class ProgressReportMapping
+public static class ProgressReportMapping
 {
-    public ProgressReportResponse ToResponse() => throw new NotImplementedException();
+    public static ProgressReportResponse ToResponse(ReportUserResponse user, IReadOnlyList<StudyTaskResponse> tasks, StatisticsResponse statistics) =>
+        new("Индивидуальный отчёт об обучении", user, null, statistics, tasks);
 }

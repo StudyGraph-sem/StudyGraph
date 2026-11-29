@@ -123,6 +123,10 @@ builder.Services.AddScoped<ITopicAccessService, TopicAccessService>();
 builder.Services.AddScoped<IGraphCatalogRepository, GraphCatalogRepository>();
 builder.Services.AddScoped<IGraphTopicRepository, GraphTopicRepository>();
 
+builder.Services.AddScoped<IReportRepository, ReportRepository>();
+builder.Services.AddScoped<IStatisticsService, StatisticsService>();
+builder.Services.AddScoped<IReportService, ReportService>();
+builder.Services.AddSingleton<IPdfReportService, PdfReportService>();
 var app = builder.Build();
 
 
@@ -141,6 +145,7 @@ app.UseAuthorization();
 
 app.MapAuthEndpoints();
 app.MapStudyTaskEndpoints();
+app.MapReportEndpoints();
 app.MapGraphCatalogEndpoints();
 app.MapGraphTopicEndpoints();
 
