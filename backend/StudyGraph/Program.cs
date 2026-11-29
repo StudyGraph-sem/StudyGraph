@@ -116,6 +116,10 @@ builder.Services.AddScoped<IProgressService, ProgressService>();
 builder.Services.AddScoped<INoteRepository, NoteRepository>();
 builder.Services.AddScoped<INoteService, NoteService>();
 
+builder.Services.AddScoped<IReportRepository, ReportRepository>();
+builder.Services.AddScoped<IStatisticsService, StatisticsService>();
+builder.Services.AddScoped<IReportService, ReportService>();
+builder.Services.AddSingleton<IPdfReportService, PdfReportService>();
 var app = builder.Build();
 
 
@@ -134,6 +138,7 @@ app.UseAuthorization();
 
 app.MapAuthEndpoints();
 app.MapStudyTaskEndpoints();
+app.MapReportEndpoints();
 
 app.MapGet("/api/health", () =>
     {

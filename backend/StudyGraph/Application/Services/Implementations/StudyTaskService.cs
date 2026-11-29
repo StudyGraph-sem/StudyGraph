@@ -1,3 +1,4 @@
+using static StudyGraph.Application.Mappings.StudyTaskMapping;
 using StudyGraph.Application.DTOs.Requests;
 using StudyGraph.Application.DTOs.Responses;
 using StudyGraph.Application.Repositories.Interfaces;
@@ -66,8 +67,4 @@ public sealed class StudyTaskService(IStudyTaskRepository repository, StudyTaskV
     }
     public Task<bool> DeleteAsync(Guid userId, Guid id, CancellationToken cancellationToken) => repository.DeleteAsync(userId, id, cancellationToken);
     private static string? NormalizeDescription(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-    private static StudyTaskResponse ToResponse(StudyTask task, DateTime now) => new(
-        task.Id, task.UserId, task.Title, task.Description, task.Status, task.Priority,
-        task.DueAt, task.CreatedAt, task.UpdatedAt, task.CompletedAt,
-        task.DueAt.HasValue && task.DueAt.Value < now && task.Status != StudyTaskStatus.Completed);
 }
