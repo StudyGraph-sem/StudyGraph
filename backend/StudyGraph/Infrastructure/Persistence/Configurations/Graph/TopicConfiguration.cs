@@ -13,6 +13,7 @@ public sealed class TopicConfiguration : IEntityTypeConfiguration<Topic>
         {
             table.HasCheckConstraint("ck_topics_importance_weight", "importance_weight > 0");
             table.HasCheckConstraint("ck_topics_study_status", "study_status IN ('not_started', 'in_progress', 'completed')");
+            table.HasCheckConstraint("ck_topics_level", "level IS NULL OR level >= 1");
         });
         builder.HasKey(topic => topic.Id);
         builder.HasAlternateKey(topic => new { topic.RoadmapId, topic.Id });
@@ -26,6 +27,7 @@ public sealed class TopicConfiguration : IEntityTypeConfiguration<Topic>
         builder.Property(topic => topic.ImportanceWeight).HasColumnName("importance_weight").HasPrecision(8, 2).IsRequired();
         builder.Property(topic => topic.PositionX).HasColumnName("position_x").HasPrecision(12, 3);
         builder.Property(topic => topic.PositionY).HasColumnName("position_y").HasPrecision(12, 3);
+        builder.Property(topic => topic.Level).HasColumnName("level");
         builder.HasOne<Roadmap>().WithMany().HasForeignKey(topic => topic.RoadmapId).OnDelete(DeleteBehavior.Restrict);
     }
 
