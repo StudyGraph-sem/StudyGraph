@@ -10,4 +10,5 @@ public class Topic
     public required decimal ImportanceWeight { get; set; }
     public decimal? PositionX { get; set; }
     public decimal? PositionY { get; set; }
+    public int? Level { get; set; }
 }

@@ -57,6 +57,8 @@ paths:
       summary: Получить предмет
       description: Доступ определяется владельцем и видимостью предмета.
       operationId: getSubject
+      parameters:
+        - $ref: '#/components/parameters/ShareToken'
       security:
         - {}
         - bearerAuth: []
@@ -66,6 +68,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Subject' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
     put:
@@ -102,6 +105,27 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /api/subjects/{subjectId}/share-link:
+    parameters:
+      - $ref: '#/components/parameters/SubjectId'
+    get:
+      tags: [Предметы]
+      summary: Получить ссылку на предмет с видимостью unlisted
+      description: Токен находится во фрагменте ссылки; для просмотра клиент передаёт его в заголовке X-StudyGraph-Share-Token.
+      operationId: getSubjectShareLink
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Ссылка на предмет
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShareLink' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '500': { description: Ошибка конфигурации адреса приложения }
   /api/subjects/{subjectId}/roadmaps:
     parameters:
       - $ref: '#/components/parameters/SubjectId'
@@ -110,6 +134,8 @@ paths:
       summary: Получить роадмапы предмета
       description: Доступ наследуется от предмета.
       operationId: listRoadmaps
+      parameters:
+        - $ref: '#/components/parameters/ShareToken'
       security:
         - {}
         - bearerAuth: []
@@ -121,6 +147,7 @@ paths:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/Roadmap' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
     post:
@@ -151,6 +178,8 @@ paths:
       tags: [Роадмапы]
       summary: Получить роадмап
       operationId: getRoadmap
+      parameters:
+        - $ref: '#/components/parameters/ShareToken'
       security:
         - {}
         - bearerAuth: []
@@ -160,6 +189,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Roadmap' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
     put:
@@ -202,6 +232,8 @@ paths:
       tags: [Темы]
       summary: Получить темы роадмапа
       operationId: listTopics
+      parameters:
+        - $ref: '#/components/parameters/ShareToken'
       security:
         - {}
         - bearerAuth: []
@@ -213,6 +245,7 @@ paths:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/Topic' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
     post:
@@ -243,6 +276,8 @@ paths:
       tags: [Темы]
       summary: Получить тему
       operationId: getTopic
+      parameters:
+        - $ref: '#/components/parameters/ShareToken'
       security:
         - {}
         - bearerAuth: []
@@ -252,6 +287,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Topic' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
     put:
@@ -325,6 +361,8 @@ paths:
       tags: [Связи]
       summary: Получить связи роадмапа
       operationId: listTopicLinks
+      parameters:
+        - $ref: '#/components/parameters/ShareToken'
       security:
         - {}
         - bearerAuth: []
@@ -336,6 +374,7 @@ paths:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/TopicLink' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
     post:
@@ -410,6 +449,11 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
+    ShareToken:
+      name: X-StudyGraph-Share-Token
+      in: header
+      required: false
+      schema: { type: string, format: uuid }
     SubjectId:
       name: subjectId
       in: path
@@ -432,6 +476,11 @@ components:
     NotFound: { description: Ресурс не найден }
     Conflict: { description: Операция противоречит правилам или состоянию данных }
   schemas:
+    ShareLink:
+      type: object
+      required: [shareUrl]
+      properties:
+        shareUrl: { type: string, format: uri }
     SubjectInput:
       type: object
       required: [title, visibility]

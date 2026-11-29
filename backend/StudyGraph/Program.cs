@@ -15,6 +15,9 @@ using StudyGraph.Application.Services.Interfaces;
 using StudyGraph.Application.Services.Implementations;
 using StudyGraph.Domain.Entities;
 using StudyGraph.Infrastructure.Persistence.Repositories.Implementations;
+using StudyGraph.Application.Graph.Repositories.Interfaces;
+using StudyGraph.Application.Graph.Services.Interfaces;
+using StudyGraph.Application.Graph.Services.Implementations;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -115,6 +118,10 @@ builder.Services.AddScoped<IProgressService, ProgressService>();
 
 builder.Services.AddScoped<INoteRepository, NoteRepository>();
 builder.Services.AddScoped<INoteService, NoteService>();
+builder.Services.AddScoped<ITopicAccessRepository, TopicAccessRepository>();
+builder.Services.AddScoped<ITopicAccessService, TopicAccessService>();
+builder.Services.AddScoped<IGraphCatalogRepository, GraphCatalogRepository>();
+builder.Services.AddScoped<IGraphTopicRepository, GraphTopicRepository>();
 
 builder.Services.AddScoped<IReportRepository, ReportRepository>();
 builder.Services.AddScoped<IStatisticsService, StatisticsService>();
@@ -139,6 +146,8 @@ app.UseAuthorization();
 app.MapAuthEndpoints();
 app.MapStudyTaskEndpoints();
 app.MapReportEndpoints();
+app.MapGraphCatalogEndpoints();
+app.MapGraphTopicEndpoints();
 
 app.MapGet("/api/health", () =>
     {
