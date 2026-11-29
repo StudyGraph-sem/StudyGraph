@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using StudyGraph.Domain.Entities;
+using StudyGraph.Domain.Entities.Graph;
 
 namespace StudyGraph.Infrastructure.Persistence;
 
@@ -14,6 +15,15 @@ public class AppDbContext : DbContext
     public DbSet<User> Users => Set<User>();
     public DbSet<StudyTask> StudyTasks => Set<StudyTask>();
     public DbSet<Note> Notes => Set<Note>();
+    public DbSet<Subject> Subjects => Set<Subject>();
+    public DbSet<Roadmap> Roadmaps => Set<Roadmap>();
+    public DbSet<Topic> Topics => Set<Topic>();
+    public DbSet<TopicDependency> TopicDependencies => Set<TopicDependency>();
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        optionsBuilder.UseNpgsql(options => options.MapEnum<SubjectVisibility>("subject_visibility"));
+    }
 
     protected override void OnModelCreating(
         ModelBuilder modelBuilder)
