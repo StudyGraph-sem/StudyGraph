@@ -424,6 +424,27 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /api/roadmaps/{roadmapId}/copy:
+    parameters:
+      - $ref: '#/components/parameters/RoadmapId'
+    post:
+      tags: [Роадмапы]
+      summary: Скопировать роадмап в новый личный предмет
+      operationId: copyRoadmap
+      parameters:
+        - $ref: '#/components/parameters/ShareToken'
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: Личный предмет и копия роадмапа созданы
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoadmapCopy' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /api/roadmaps/{roadmapId}/graph:
     parameters:
       - $ref: '#/components/parameters/RoadmapId'
@@ -479,6 +500,12 @@ components:
     NotFound: { description: Ресурс не найден }
     Conflict: { description: Операция противоречит правилам или состоянию данных }
   schemas:
+    RoadmapCopy:
+      type: object
+      required: [subject, roadmap]
+      properties:
+        subject: { $ref: '#/components/schemas/Subject' }
+        roadmap: { $ref: '#/components/schemas/Roadmap' }
     ShareLink:
       type: object
       required: [shareUrl]

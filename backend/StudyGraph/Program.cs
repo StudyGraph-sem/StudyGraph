@@ -122,6 +122,8 @@ builder.Services.AddScoped<ITopicAccessRepository, TopicAccessRepository>();
 builder.Services.AddScoped<ITopicAccessService, TopicAccessService>();
 builder.Services.AddScoped<IGraphCatalogRepository, GraphCatalogRepository>();
 builder.Services.AddScoped<IGraphTopicRepository, GraphTopicRepository>();
+builder.Services.AddScoped<RoadmapCopyService>();
+builder.Services.AddScoped<IRoadmapCopyRepository, RoadmapCopyRepository>();
 
 builder.Services.AddScoped<IReportRepository, ReportRepository>();
 builder.Services.AddScoped<IStatisticsService, StatisticsService>();
