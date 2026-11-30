@@ -10,11 +10,14 @@ public enum TopicStatusUpdateResult
     HasChildren
 }
 
+public sealed record RoadmapGraphData(IReadOnlyList<Topic> Topics, IReadOnlyList<TopicDependency> Links);
+
 public interface IGraphTopicRepository
 {
     Task<Topic?> FindTopicAsync(Guid id, CancellationToken ct);
     Task<IReadOnlyList<Topic>> ListTopicsAsync(Guid roadmapId, CancellationToken ct);
     Task<IReadOnlyList<TopicDependency>> ListLinksAsync(Guid roadmapId, CancellationToken ct);
+    Task<RoadmapGraphData> GetGraphAsync(Guid roadmapId, CancellationToken ct);
     Task<bool> AddTopicAsync(Topic topic, CancellationToken ct);
     Task<bool> UpdateTopicAsync(Topic topic, CancellationToken ct);
     Task<TopicStatusUpdateResult> UpdateLeafStatusAsync(Topic topic, StudyStatus status, CancellationToken ct);

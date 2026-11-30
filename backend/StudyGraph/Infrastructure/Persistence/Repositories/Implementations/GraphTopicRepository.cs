@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using StudyGraph.Application.Graph.Repositories.Interfaces;
@@ -13,6 +14,15 @@ public sealed class GraphTopicRepository(AppDbContext context) : IGraphTopicRepo
         await context.Topics.AsNoTracking().Where(x => x.RoadmapId == id).OrderBy(x => x.Title).ThenBy(x => x.Id).ToListAsync(ct);
     public async Task<IReadOnlyList<TopicDependency>> ListLinksAsync(Guid id, CancellationToken ct) =>
         await context.TopicDependencies.AsNoTracking().Where(x => x.RoadmapId == id).ToListAsync(ct);
+
+    public async Task<RoadmapGraphData> GetGraphAsync(Guid roadmapId, CancellationToken ct)
+    {
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var topics = await ListTopicsAsync(roadmapId, ct);
+        var links = await ListLinksAsync(roadmapId, ct);
+        await transaction.CommitAsync(ct);
+        return new RoadmapGraphData(topics, links);
+    }
 
     public async Task<bool> AddTopicAsync(Topic topic, CancellationToken ct)
     {

@@ -431,6 +431,8 @@ paths:
       tags: [Граф]
       summary: Получить граф роадмапа
       operationId: getRoadmapGraph
+      parameters:
+        - $ref: '#/components/parameters/ShareToken'
       security:
         - {}
         - bearerAuth: []
@@ -440,6 +442,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/RoadmapGraph' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 components:

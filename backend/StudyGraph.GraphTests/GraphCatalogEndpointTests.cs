@@ -172,11 +172,83 @@ public class GraphCatalogEndpointTests
         Assert.True(paths.GetProperty("/api/subjects").TryGetProperty("post", out _));
         Assert.True(paths.GetProperty("/api/subjects/{subjectId}/roadmaps").TryGetProperty("post", out _));
         Assert.True(paths.GetProperty("/api/roadmaps/{roadmapId}").TryGetProperty("delete", out _));
+        Assert.True(paths.GetProperty("/api/roadmaps/{roadmapId}/graph").TryGetProperty("get", out var graph));
+        Assert.Contains(graph.GetProperty("parameters").EnumerateArray(), parameter => parameter.GetProperty("name").GetString() == "X-StudyGraph-Share-Token");
         Assert.True(paths.GetProperty("/api/subjects/{subjectId}/share-link").TryGetProperty("get", out _));
         var parameters = paths.GetProperty("/api/subjects/{subjectId}").GetProperty("get").GetProperty("parameters");
         Assert.Contains(parameters.EnumerateArray(), parameter =>
             parameter.GetProperty("name").GetString() == "X-StudyGraph-Share-Token" &&
             parameter.GetProperty("in").GetString() == "header");
+    }
+
+    [Fact]
+    public async Task GraphResponseContainsTopicsLinksAndCalculatedCompletion()
+    {
+        var catalog = new TestCatalogRepository();
+        var graph = new TestTopicRepository();
+        var subject = catalog.AddSubject(owner, SubjectVisibility.Private);
+        var roadmap = catalog.AddRoadmap(subject.Id);
+        var otherRoadmap = catalog.AddRoadmap(subject.Id);
+        using var factory = new GraphFactory(catalog, graph);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        client.DefaultRequestHeaders.Add("X-Test-User", owner.ToString());
+
+        var emptyResponse = await client.GetAsync($"/api/roadmaps/{roadmap.Id}/graph");
+        Assert.Equal(HttpStatusCode.OK, emptyResponse.StatusCode);
+        Assert.Contains("no-store", emptyResponse.Headers.CacheControl!.ToString());
+        var empty = (await emptyResponse.Content.ReadFromJsonAsync<RoadmapGraphResponse>())!;
+        Assert.Equal(roadmap.Id, empty.RoadmapId);
+        Assert.Empty(empty.Topics);
+        Assert.Empty(empty.Links);
+        Assert.False(empty.IsCompleted);
+
+        async Task<TopicResponse> Create(Guid roadmapId, string title, int level) => (await (await client.PostAsJsonAsync($"/api/roadmaps/{roadmapId}/topics", new TopicInput(title, 1, PositionX: 10, PositionY: 20, Level: level))).Content.ReadFromJsonAsync<TopicResponse>())!;
+        var parent = await Create(roadmap.Id, "Parent", 1);
+        var child = await Create(roadmap.Id, "Child", 2);
+        await Create(otherRoadmap.Id, "Other", 1);
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync($"/api/roadmaps/{roadmap.Id}/dependencies", new TopicLinkInput(parent.Id, child.Id))).StatusCode);
+        var before = (await client.GetFromJsonAsync<RoadmapGraphResponse>($"/api/roadmaps/{roadmap.Id}/graph"))!;
+        Assert.Equal(2, before.Topics.Count);
+        Assert.False(before.IsCompleted);
+        Assert.All(before.Topics, topic => Assert.False(topic.IsCompleted));
+        var link = Assert.Single(before.Links);
+        Assert.Equal(parent.Id, link.ParentTopicId);
+        Assert.Equal(child.Id, link.ChildTopicId);
+        var childResponse = Assert.Single(before.Topics, topic => topic.Id == child.Id);
+        Assert.Equal(2, childResponse.Level);
+        Assert.Equal(10, childResponse.PositionX);
+        Assert.Equal(20, childResponse.PositionY);
+        Assert.Equal(HttpStatusCode.OK, (await client.PatchAsJsonAsync($"/api/topics/{child.Id}/status", new TopicStatusInput("completed"))).StatusCode);
+        var after = (await client.GetFromJsonAsync<RoadmapGraphResponse>($"/api/roadmaps/{roadmap.Id}/graph"))!;
+        Assert.True(after.IsCompleted);
+        Assert.All(after.Topics, topic => Assert.True(topic.IsCompleted));
+        Assert.Equal(HttpStatusCode.OK, (await client.PatchAsJsonAsync($"/api/topics/{child.Id}/status", new TopicStatusInput("not_started"))).StatusCode);
+        Assert.False((await client.GetFromJsonAsync<RoadmapGraphResponse>($"/api/roadmaps/{roadmap.Id}/graph"))!.IsCompleted);
+    }
+
+    [Fact]
+    public async Task GraphResponseRespectsSubjectVisibilityAndShareLink()
+    {
+        var catalog = new TestCatalogRepository();
+        var graph = new TestTopicRepository();
+        var privateSubject = catalog.AddSubject(owner, SubjectVisibility.Private);
+        var unlisted = catalog.AddSubject(owner, SubjectVisibility.Unlisted);
+        var publicSubject = catalog.AddSubject(owner, SubjectVisibility.Public);
+        var privateRoadmap = catalog.AddRoadmap(privateSubject.Id);
+        var sharedRoadmap = catalog.AddRoadmap(unlisted.Id);
+        var publicRoadmap = catalog.AddRoadmap(publicSubject.Id);
+        using var factory = new GraphFactory(catalog, graph);
+        using var guest = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        Assert.Equal(HttpStatusCode.Forbidden, (await guest.GetAsync($"/api/roadmaps/{privateRoadmap.Id}/graph")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await guest.GetAsync($"/api/roadmaps/{sharedRoadmap.Id}/graph")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await guest.GetAsync($"/api/roadmaps/{publicRoadmap.Id}/graph")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await guest.GetAsync($"/api/roadmaps/{Guid.NewGuid()}/graph")).StatusCode);
+        guest.DefaultRequestHeaders.Add("X-StudyGraph-Share-Token", unlisted.ShareToken.ToString());
+        Assert.Equal(HttpStatusCode.OK, (await guest.GetAsync($"/api/roadmaps/{sharedRoadmap.Id}/graph")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await guest.GetAsync($"/api/roadmaps/{privateRoadmap.Id}/graph")).StatusCode);
+        using var invalid = new HttpRequestMessage(HttpMethod.Get, $"/api/roadmaps/{sharedRoadmap.Id}/graph");
+        invalid.Headers.Add("X-StudyGraph-Share-Token", "invalid");
+        Assert.Equal(HttpStatusCode.BadRequest, (await guest.SendAsync(invalid)).StatusCode);
     }
 
     [Fact]
@@ -310,6 +382,7 @@ public class GraphCatalogEndpointTests
         public Task<Topic?> FindTopicAsync(Guid id, CancellationToken ct) => Task.FromResult(topics.GetValueOrDefault(id));
         public Task<IReadOnlyList<Topic>> ListTopicsAsync(Guid id, CancellationToken ct) => Task.FromResult<IReadOnlyList<Topic>>(topics.Values.Where(x => x.RoadmapId == id).ToArray());
         public Task<IReadOnlyList<TopicDependency>> ListLinksAsync(Guid id, CancellationToken ct) => Task.FromResult<IReadOnlyList<TopicDependency>>(links.Where(x => x.RoadmapId == id).ToArray());
+        public async Task<RoadmapGraphData> GetGraphAsync(Guid id, CancellationToken ct) => new(await ListTopicsAsync(id, ct), await ListLinksAsync(id, ct));
         public Task<bool> AddTopicAsync(Topic topic, CancellationToken ct) { topics.Add(topic.Id, topic); return Task.FromResult(true); }
         public Task<bool> UpdateTopicAsync(Topic topic, CancellationToken ct) => Task.FromResult(topics.ContainsKey(topic.Id));
         public Task<TopicStatusUpdateResult> UpdateLeafStatusAsync(Topic topic, StudyStatus status, CancellationToken ct)

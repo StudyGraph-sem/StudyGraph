@@ -22,6 +22,7 @@ public static class GraphTopicEndpoints
         roadmaps.MapGet("/dependencies", ListLinks).WithTags("Links").WithName("ListTopicLinks").Produces<TopicLinkResponse[]>().Produces(400).Produces(403).Produces(404);
         roadmaps.MapPost("/dependencies", CreateLink).WithTags("Links").RequireAuthorization().WithName("CreateTopicLink").Produces<TopicLinkResponse>(201).ProducesValidationProblem().Produces(401).Produces(403).Produces(404).Produces(409);
         roadmaps.MapDelete("/dependencies/{parentTopicId:guid}/{childTopicId:guid}", DeleteLink).WithTags("Links").RequireAuthorization().WithName("DeleteTopicLink").Produces(204).Produces(401).Produces(403).Produces(404);
+        roadmaps.MapGet("/graph", GetRoadmapGraph).WithTags("Graph").WithName("GetRoadmapGraph").Produces<RoadmapGraphResponse>().Produces(400).Produces(403).Produces(404);
         var topics = app.MapGroup("/api/topics").WithTags("Topics");
         topics.MapGet("/{topicId:guid}", GetTopic).WithName("GetTopic").Produces<TopicResponse>().Produces(400).Produces(403).Produces(404);
         topics.MapPut("/{topicId:guid}", UpdateTopic).RequireAuthorization().WithName("UpdateTopic").Produces<TopicResponse>().ProducesValidationProblem().Produces(401).Produces(403).Produces(404);
@@ -57,6 +58,18 @@ public static class GraphTopicEndpoints
         var links = await repository.ListLinksAsync(roadmapId, ct);
         var completed = new TopicCompletionCalculator().Calculate(roadmapId, topics, links).CompletedTopics;
         return Results.Ok(topics.Select(topic => ToResponse(topic, completed[topic.Id])).ToArray());
+    }
+
+    private static async Task<IResult> GetRoadmapGraph(Guid roadmapId, HttpContext context, [FromHeader(Name = ShareHeader)] string? shareToken, IGraphCatalogRepository catalog, IGraphTopicRepository repository, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var denied = await CheckAccess(roadmapId, context, shareToken, false, catalog, ct);
+        if (denied is not null) return denied;
+        var graph = await repository.GetGraphAsync(roadmapId, ct);
+        var completion = new TopicCompletionCalculator().Calculate(roadmapId, graph.Topics, graph.Links);
+        return Results.Ok(new RoadmapGraphResponse(roadmapId,
+            graph.Topics.Select(topic => ToResponse(topic, completion.CompletedTopics[topic.Id])).ToArray(),
+            graph.Links.Select(ToResponse).ToArray(), completion.IsRoadmapCompleted));
     }
 
     private static async Task<IResult> CreateTopic(Guid roadmapId, TopicInput request, HttpContext context, IGraphCatalogRepository catalog, IGraphTopicRepository repository, CancellationToken ct)
