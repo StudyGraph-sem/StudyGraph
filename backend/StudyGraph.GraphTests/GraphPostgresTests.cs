@@ -87,6 +87,84 @@ public sealed class GraphPostgresTests : IAsyncLifetime
     private AppDbContext Context() => new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString).Options);
 
     [PostgreSqlFact]
+    public async Task CopyCreatesPrivateIndependentGraphAndResetsProgress()
+    {
+        var otherUser = new User { Id = Guid.NewGuid(), Email = $"{Guid.NewGuid()}@example.com", DisplayName = "Student", PasswordHash = "not-used", Role = "User", CreatedAt = DateTime.UtcNow };
+        await using (var context = Context()) { context.Users.Add(otherUser); await context.SaveChangesAsync(); }
+        using var student = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Jwt:Key"] = jwtKey, ["Jwt:Issuer"] = "StudyGraph", ["Jwt:Audience"] = "StudyGraph.Client" }).Build();
+        var (token, _) = new JwtTokenService(config).GenerateAccessToken(otherUser);
+        student.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var subject = (await (await owner.PostAsJsonAsync("/api/subjects", new SubjectInput("Subject", "public", "Details"))).Content.ReadFromJsonAsync<SubjectResponse>())!;
+        var roadmap = (await (await owner.PostAsJsonAsync($"/api/subjects/{subject.Id}/roadmaps", new RoadmapInput("Roadmap"))).Content.ReadFromJsonAsync<RoadmapResponse>())!;
+        var path = $"/api/roadmaps/{roadmap.Id}";
+        var parent = (await (await owner.PostAsJsonAsync($"{path}/topics", new TopicInput("Parent", 1, PositionX: 5, Level: 1))).Content.ReadFromJsonAsync<TopicResponse>())!;
+        var child = (await (await owner.PostAsJsonAsync($"{path}/topics", new TopicInput("Child", 2, Level: 2))).Content.ReadFromJsonAsync<TopicResponse>())!;
+        Assert.Equal(HttpStatusCode.Created, (await owner.PostAsJsonAsync($"{path}/dependencies", new TopicLinkInput(parent.Id, child.Id))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await owner.PatchAsJsonAsync($"/api/topics/{child.Id}/status", new TopicStatusInput("completed"))).StatusCode);
+        await using (var context = Context())
+        {
+            context.Notes.Add(new Note { Id = Guid.NewGuid(), TopicId = child.Id, Title = "Private", Content = "Private note", CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow });
+            await context.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.Unauthorized, (await guest.PostAsync($"{path}/copy", null)).StatusCode);
+        var result = await student.PostAsync($"{path}/copy", null);
+        Assert.Equal(HttpStatusCode.Created, result.StatusCode);
+        var copy = (await result.Content.ReadFromJsonAsync<RoadmapCopyResponse>())!;
+        Assert.NotEqual(subject.Id, copy.Subject.Id);
+        Assert.NotEqual(roadmap.Id, copy.Roadmap.Id);
+        Assert.Equal("private", copy.Subject.Visibility);
+        Assert.Equal("Subject", copy.Subject.Title);
+        Assert.Equal("Details", copy.Subject.Description);
+        Assert.Equal(copy.Subject.Id, copy.Roadmap.SubjectId);
+        var graph = (await student.GetFromJsonAsync<RoadmapGraphResponse>($"/api/roadmaps/{copy.Roadmap.Id}/graph"))!;
+        Assert.False(graph.IsCompleted);
+        Assert.Equal(2, graph.Topics.Count);
+        Assert.All(graph.Topics, item => { Assert.False(item.IsCompleted); Assert.Equal("not_started", item.StudyStatus); });
+        var copiedParent = Assert.Single(graph.Topics, item => item.Title == "Parent");
+        var copiedChild = Assert.Single(graph.Topics, item => item.Title == "Child");
+        Assert.NotEqual(parent.Id, copiedParent.Id);
+        Assert.NotEqual(child.Id, copiedChild.Id);
+        Assert.Equal(1, copiedParent.Level);
+        Assert.Equal(5, copiedParent.PositionX);
+        var link = Assert.Single(graph.Links);
+        Assert.Equal(copiedParent.Id, link.ParentTopicId);
+        Assert.Equal(copiedChild.Id, link.ChildTopicId);
+        await using (var context = Context())
+        {
+            Assert.Equal(otherUser.Id, (await context.Subjects.SingleAsync(item => item.Id == copy.Subject.Id)).OwnerUserId);
+            Assert.False(await context.Notes.AnyAsync(note => note.TopicId == copiedChild.Id));
+        }
+        Assert.Equal(HttpStatusCode.OK, (await student.PutAsJsonAsync($"/api/topics/{copiedChild.Id}", new TopicInput("Changed", 1))).StatusCode);
+        Assert.Equal("Child", (await owner.GetFromJsonAsync<TopicResponse>($"/api/topics/{child.Id}"))!.Title);
+        Assert.True((await owner.GetFromJsonAsync<RoadmapGraphResponse>($"{path}/graph"))!.IsCompleted);
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync($"/api/roadmaps/{copy.Roadmap.Id}/graph")).StatusCode);
+    }
+
+    [PostgreSqlFact]
+    public async Task CopyRequiresReadAccessIncludingShareToken()
+    {
+        var subject = (await (await owner.PostAsJsonAsync("/api/subjects", new SubjectInput("Subject", "unlisted"))).Content.ReadFromJsonAsync<SubjectResponse>())!;
+        var roadmap = (await (await owner.PostAsJsonAsync($"/api/subjects/{subject.Id}/roadmaps", new RoadmapInput("Roadmap"))).Content.ReadFromJsonAsync<RoadmapResponse>())!;
+        var otherUser = new User { Id = Guid.NewGuid(), Email = $"{Guid.NewGuid()}@example.com", DisplayName = "Student", PasswordHash = "not-used", Role = "User", CreatedAt = DateTime.UtcNow };
+        await using (var context = Context()) { context.Users.Add(otherUser); await context.SaveChangesAsync(); }
+        using var student = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Jwt:Key"] = jwtKey, ["Jwt:Issuer"] = "StudyGraph", ["Jwt:Audience"] = "StudyGraph.Client" }).Build();
+        var (token, _) = new JwtTokenService(config).GenerateAccessToken(otherUser);
+        student.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var path = $"/api/roadmaps/{roadmap.Id}/copy";
+        Assert.Equal(HttpStatusCode.Forbidden, (await student.PostAsync(path, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await student.PostAsync($"/api/roadmaps/{Guid.NewGuid()}/copy", null)).StatusCode);
+        using var invalid = new HttpRequestMessage(HttpMethod.Post, path);
+        invalid.Headers.Add("X-StudyGraph-Share-Token", "invalid");
+        Assert.Equal(HttpStatusCode.BadRequest, (await student.SendAsync(invalid)).StatusCode);
+        var share = (await owner.GetFromJsonAsync<ShareLinkResponse>($"/api/subjects/{subject.Id}/share-link"))!;
+        var shareToken = new Uri(share.ShareUrl).Fragment["#shareToken=".Length..];
+        student.DefaultRequestHeaders.Add("X-StudyGraph-Share-Token", shareToken);
+        Assert.Equal(HttpStatusCode.Created, (await student.PostAsync(path, null)).StatusCode);
+    }
+
+    [PostgreSqlFact]
     public async Task TopicWithNoteCannotBeDeleted()
     {
         var subject = (await (await owner.PostAsJsonAsync("/api/subjects", new SubjectInput("Subject", "private"))).Content.ReadFromJsonAsync<SubjectResponse>())!;

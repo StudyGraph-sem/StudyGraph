@@ -23,6 +23,7 @@ public static class GraphTopicEndpoints
         roadmaps.MapPost("/dependencies", CreateLink).WithTags("Links").RequireAuthorization().WithName("CreateTopicLink").Produces<TopicLinkResponse>(201).ProducesValidationProblem().Produces(401).Produces(403).Produces(404).Produces(409);
         roadmaps.MapDelete("/dependencies/{parentTopicId:guid}/{childTopicId:guid}", DeleteLink).WithTags("Links").RequireAuthorization().WithName("DeleteTopicLink").Produces(204).Produces(401).Produces(403).Produces(404);
         roadmaps.MapGet("/graph", GetRoadmapGraph).WithTags("Graph").WithName("GetRoadmapGraph").Produces<RoadmapGraphResponse>().Produces(400).Produces(403).Produces(404);
+        roadmaps.MapPost("/copy", CopyRoadmap).WithTags("Roadmaps").RequireAuthorization().WithName("CopyRoadmap").Produces<RoadmapCopyResponse>(201).Produces(400).Produces(401).Produces(403).Produces(404);
         var topics = app.MapGroup("/api/topics").WithTags("Topics");
         topics.MapGet("/{topicId:guid}", GetTopic).WithName("GetTopic").Produces<TopicResponse>().Produces(400).Produces(403).Produces(404);
         topics.MapPut("/{topicId:guid}", UpdateTopic).RequireAuthorization().WithName("UpdateTopic").Produces<TopicResponse>().ProducesValidationProblem().Produces(401).Produces(403).Produces(404);
@@ -70,6 +71,28 @@ public static class GraphTopicEndpoints
         return Results.Ok(new RoadmapGraphResponse(roadmapId,
             graph.Topics.Select(topic => ToResponse(topic, completion.CompletedTopics[topic.Id])).ToArray(),
             graph.Links.Select(ToResponse).ToArray(), completion.IsRoadmapCompleted));
+    }
+
+    private static async Task<IResult> CopyRoadmap(Guid roadmapId, HttpContext context, [FromHeader(Name = ShareHeader)] string? shareToken, IRoadmapCopyRepository repository, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var ownerIds = SubjectAccessPolicy.UserIds(context.User);
+        if (ownerIds.Length != 1) return Results.Unauthorized();
+        Guid? token = null;
+        if (shareToken is not null)
+        {
+            if (!Guid.TryParse(shareToken, out var parsed) || parsed == Guid.Empty) return Results.BadRequest();
+            token = parsed;
+        }
+        var result = await repository.CopyAsync(roadmapId, ownerIds[0], context.User, token, ct);
+        if (result.Error == RoadmapCopyError.NotFound) return Results.NotFound();
+        if (result.Error == RoadmapCopyError.Forbidden) return Results.Forbid();
+        var subject = result.Subject!;
+        var roadmap = result.Roadmap!;
+        var response = new RoadmapCopyResponse(
+            new SubjectResponse(subject.Id, subject.Title, "private", subject.Description),
+            new RoadmapResponse(roadmap.Id, subject.Id, roadmap.Title, roadmap.Description));
+        return Results.Created($"/api/roadmaps/{roadmap.Id}", response);
     }
 
     private static async Task<IResult> CreateTopic(Guid roadmapId, TopicInput request, HttpContext context, IGraphCatalogRepository catalog, IGraphTopicRepository repository, CancellationToken ct)
