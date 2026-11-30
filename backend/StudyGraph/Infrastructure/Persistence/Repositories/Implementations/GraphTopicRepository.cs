@@ -22,6 +22,20 @@ public sealed class GraphTopicRepository(AppDbContext context) : IGraphTopicRepo
 
     public Task<bool> UpdateTopicAsync(Topic topic, CancellationToken ct) => TrySaveAsync(ct);
 
+    public async Task<TopicStatusUpdateResult> UpdateLeafStatusAsync(Topic topic, StudyStatus status, CancellationToken ct)
+    {
+        await using var transaction = await context.Database.BeginTransactionAsync(ct);
+        await LockRoadmapAsync(topic.RoadmapId, ct);
+        await context.Entry(topic).ReloadAsync(ct);
+        if (context.Entry(topic).State == EntityState.Detached) return TopicStatusUpdateResult.NotFound;
+        if (await context.TopicDependencies.AnyAsync(link => link.RoadmapId == topic.RoadmapId && link.PrerequisiteTopicId == topic.Id, ct))
+            return TopicStatusUpdateResult.HasChildren;
+        topic.StudyStatus = status;
+        if (!await TrySaveAsync(ct)) return TopicStatusUpdateResult.NotFound;
+        await transaction.CommitAsync(ct);
+        return TopicStatusUpdateResult.Updated;
+    }
+
     public async Task<bool> DeleteTopicAsync(Topic topic, CancellationToken ct)
     {
         await using var transaction = await context.Database.BeginTransactionAsync(ct);
