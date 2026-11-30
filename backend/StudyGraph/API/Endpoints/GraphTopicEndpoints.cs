@@ -25,6 +25,7 @@ public static class GraphTopicEndpoints
         var topics = app.MapGroup("/api/topics").WithTags("Topics");
         topics.MapGet("/{topicId:guid}", GetTopic).WithName("GetTopic").Produces<TopicResponse>().Produces(400).Produces(403).Produces(404);
         topics.MapPut("/{topicId:guid}", UpdateTopic).RequireAuthorization().WithName("UpdateTopic").Produces<TopicResponse>().ProducesValidationProblem().Produces(401).Produces(403).Produces(404);
+        topics.MapPatch("/{topicId:guid}/status", UpdateLeafTopicStatus).RequireAuthorization().WithName("UpdateLeafTopicStatus").Produces<TopicResponse>().ProducesValidationProblem().Produces(401).Produces(403).Produces(404).Produces(409);
         topics.MapDelete("/{topicId:guid}", DeleteTopic).RequireAuthorization().WithName("DeleteTopic").Produces(204).Produces(401).Produces(403).Produces(404).Produces(409);
         return app;
     }
@@ -94,6 +95,27 @@ public static class GraphTopicEndpoints
         topic.PositionY = request.PositionY;
         topic.Level = request.Level;
         if (!await repository.UpdateTopicAsync(topic, ct)) return Results.NotFound();
+        return Results.Ok(await ResponseAsync(topic, repository, ct));
+    }
+
+    private static async Task<IResult> UpdateLeafTopicStatus(Guid topicId, TopicStatusInput request, HttpContext context, IGraphCatalogRepository catalog, IGraphTopicRepository repository, CancellationToken ct)
+    {
+        var topic = await repository.FindTopicAsync(topicId, ct);
+        if (topic is null) return Results.NotFound();
+        var denied = await CheckAccess(topic.RoadmapId, context, null, true, catalog, ct);
+        if (denied is not null) return denied;
+        var errors = GraphRequestValidator.Validate(request);
+        if (errors.Count > 0) return ValidationProblem(errors);
+        var status = request.StudyStatus switch
+        {
+            "not_started" => StudyStatus.NotStarted,
+            "in_progress" => StudyStatus.InProgress,
+            "completed" => StudyStatus.Completed,
+            _ => throw new ArgumentOutOfRangeException(nameof(request))
+        };
+        var result = await repository.UpdateLeafStatusAsync(topic, status, ct);
+        if (result == TopicStatusUpdateResult.NotFound) return Results.NotFound();
+        if (result == TopicStatusUpdateResult.HasChildren) return Results.Conflict();
         return Results.Ok(await ResponseAsync(topic, repository, ct));
     }
 

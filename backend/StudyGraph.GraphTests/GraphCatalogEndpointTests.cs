@@ -180,6 +180,68 @@ public class GraphCatalogEndpointTests
     }
 
     [Fact]
+    public async Task CompletingLeafTopicsUpdatesAncestorsAndReopeningRecalculatesThem()
+    {
+        var catalog = new TestCatalogRepository();
+        var graph = new TestTopicRepository();
+        var subject = catalog.AddSubject(owner, SubjectVisibility.Private);
+        var roadmap = catalog.AddRoadmap(subject.Id);
+        using var factory = new GraphFactory(catalog, graph);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        client.DefaultRequestHeaders.Add("X-Test-User", owner.ToString());
+
+        async Task<TopicResponse> CreateTopic(string title) => (await (await client.PostAsJsonAsync($"/api/roadmaps/{roadmap.Id}/topics", new TopicInput(title, 1))).Content.ReadFromJsonAsync<TopicResponse>())!;
+        var root = await CreateTopic("Root");
+        var branch = await CreateTopic("Branch");
+        var first = await CreateTopic("First");
+        var second = await CreateTopic("Second");
+        foreach (var (parent, child) in new[] { (root.Id, branch.Id), (branch.Id, first.Id), (branch.Id, second.Id) })
+            Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync($"/api/roadmaps/{roadmap.Id}/dependencies", new TopicLinkInput(parent, child))).StatusCode);
+
+        var completed = await client.PatchAsJsonAsync($"/api/topics/{first.Id}/status", new TopicStatusInput("completed"));
+        Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+        var response = (await completed.Content.ReadFromJsonAsync<TopicResponse>())!;
+        Assert.Equal("completed", response.StudyStatus);
+        Assert.True(response.IsCompleted);
+        Assert.False((await client.GetFromJsonAsync<TopicResponse>($"/api/topics/{root.Id}"))!.IsCompleted);
+        Assert.Equal(HttpStatusCode.OK, (await client.PatchAsJsonAsync($"/api/topics/{second.Id}/status", new TopicStatusInput("completed"))).StatusCode);
+        Assert.True((await client.GetFromJsonAsync<TopicResponse>($"/api/topics/{branch.Id}"))!.IsCompleted);
+        Assert.True((await client.GetFromJsonAsync<TopicResponse>($"/api/topics/{root.Id}"))!.IsCompleted);
+        Assert.True(new TopicCompletionCalculator().Calculate(roadmap.Id, await graph.ListTopicsAsync(roadmap.Id, default), await graph.ListLinksAsync(roadmap.Id, default)).IsRoadmapCompleted);
+        Assert.Equal(HttpStatusCode.OK, (await client.PatchAsJsonAsync($"/api/topics/{first.Id}/status", new TopicStatusInput("in_progress"))).StatusCode);
+        Assert.False((await client.GetFromJsonAsync<TopicResponse>($"/api/topics/{root.Id}"))!.IsCompleted);
+        Assert.False(new TopicCompletionCalculator().Calculate(roadmap.Id, await graph.ListTopicsAsync(roadmap.Id, default), await graph.ListLinksAsync(roadmap.Id, default)).IsRoadmapCompleted);
+        Assert.Equal(HttpStatusCode.OK, (await client.PatchAsJsonAsync($"/api/topics/{first.Id}/status", new TopicStatusInput("not_started"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PatchAsJsonAsync($"/api/topics/{branch.Id}/status", new TopicStatusInput("completed"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PatchAsJsonAsync($"/api/topics/{first.Id}/status", new TopicStatusInput("invalid"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PatchAsJsonAsync($"/api/topics/{Guid.NewGuid()}/status", new TopicStatusInput("completed"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task StatusChangeRequiresOwnerOrAdmin()
+    {
+        var catalog = new TestCatalogRepository();
+        var graph = new TestTopicRepository();
+        var subject = catalog.AddSubject(owner, SubjectVisibility.Unlisted);
+        var roadmap = catalog.AddRoadmap(subject.Id);
+        using var factory = new GraphFactory(catalog, graph);
+        using var ownerClient = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        using var visitor = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        using var guest = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        using var admin = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        ownerClient.DefaultRequestHeaders.Add("X-Test-User", owner.ToString());
+        visitor.DefaultRequestHeaders.Add("X-Test-User", other.ToString());
+        visitor.DefaultRequestHeaders.Add("X-StudyGraph-Share-Token", subject.ShareToken.ToString());
+        admin.DefaultRequestHeaders.Add("X-Test-User", other.ToString());
+        admin.DefaultRequestHeaders.Add("X-Test-Role", "Admin");
+        var topic = (await (await ownerClient.PostAsJsonAsync($"/api/roadmaps/{roadmap.Id}/topics", new TopicInput("Topic", 1))).Content.ReadFromJsonAsync<TopicResponse>())!;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await guest.PatchAsJsonAsync($"/api/topics/{topic.Id}/status", new TopicStatusInput("completed"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await visitor.PatchAsJsonAsync($"/api/topics/{topic.Id}/status", new TopicStatusInput("completed"))).StatusCode);
+        Assert.False((await ownerClient.GetFromJsonAsync<TopicResponse>($"/api/topics/{topic.Id}"))!.IsCompleted);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PatchAsJsonAsync($"/api/topics/{topic.Id}/status", new TopicStatusInput("completed"))).StatusCode);
+    }
+
+    [Fact]
     public async Task TopicsAndLinksRespectHierarchyAndAccess()
     {
         var catalog = new TestCatalogRepository();
@@ -250,6 +312,13 @@ public class GraphCatalogEndpointTests
         public Task<IReadOnlyList<TopicDependency>> ListLinksAsync(Guid id, CancellationToken ct) => Task.FromResult<IReadOnlyList<TopicDependency>>(links.Where(x => x.RoadmapId == id).ToArray());
         public Task<bool> AddTopicAsync(Topic topic, CancellationToken ct) { topics.Add(topic.Id, topic); return Task.FromResult(true); }
         public Task<bool> UpdateTopicAsync(Topic topic, CancellationToken ct) => Task.FromResult(topics.ContainsKey(topic.Id));
+        public Task<TopicStatusUpdateResult> UpdateLeafStatusAsync(Topic topic, StudyStatus status, CancellationToken ct)
+        {
+            if (!topics.ContainsKey(topic.Id)) return Task.FromResult(TopicStatusUpdateResult.NotFound);
+            if (links.Any(link => link.RoadmapId == topic.RoadmapId && link.PrerequisiteTopicId == topic.Id)) return Task.FromResult(TopicStatusUpdateResult.HasChildren);
+            topic.StudyStatus = status;
+            return Task.FromResult(TopicStatusUpdateResult.Updated);
+        }
         public Task<bool> DeleteTopicAsync(Topic topic, CancellationToken ct) { links.RemoveAll(x => x.TopicId == topic.Id || x.PrerequisiteTopicId == topic.Id); return Task.FromResult(topics.Remove(topic.Id)); }
         public Task<TopicHierarchyResult> AddLinkAsync(TopicDependency link, CancellationToken ct)
         {
