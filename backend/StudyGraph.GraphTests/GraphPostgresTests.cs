@@ -41,6 +41,7 @@ public sealed class GraphPostgresTests : IAsyncLifetime
         var builder = new NpgsqlConnectionStringBuilder(connection);
         if (builder.Database != "studygraph_tests")
             throw new InvalidOperationException("Integration tests require the dedicated studygraph_tests database.");
+        builder.Database = "studygraph_graph_tests";
         builder.SearchPath = schema;
         connectionString = builder.ConnectionString;
         await using (var database = new NpgsqlConnection(connectionString))
@@ -85,6 +86,29 @@ public sealed class GraphPostgresTests : IAsyncLifetime
     }
 
     private AppDbContext Context() => new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString).Options);
+
+    [PostgreSqlFact]
+    public async Task DatabaseRejectsOrphanNotesAndDirectTopicDeletion()
+    {
+        var subject = (await (await owner.PostAsJsonAsync("/api/subjects", new SubjectInput("Subject", "private"))).Content.ReadFromJsonAsync<SubjectResponse>())!;
+        var roadmap = (await (await owner.PostAsJsonAsync($"/api/subjects/{subject.Id}/roadmaps", new RoadmapInput("Roadmap"))).Content.ReadFromJsonAsync<RoadmapResponse>())!;
+        var topic = (await (await owner.PostAsJsonAsync($"/api/roadmaps/{roadmap.Id}/topics", new TopicInput("Topic", 1))).Content.ReadFromJsonAsync<TopicResponse>())!;
+        var note = new Note { Id = Guid.NewGuid(), TopicId = topic.Id, Title = "Note", Content = "Text", CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
+        await using (var context = Context()) { context.Notes.Add(note); await context.SaveChangesAsync(); }
+        await using (var context = Context())
+        {
+            var error = await Assert.ThrowsAsync<PostgresException>(() => context.Topics.Where(item => item.Id == topic.Id).ExecuteDeleteAsync());
+            Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, error.SqlState);
+        }
+        await using (var context = Context())
+        {
+            Assert.True(await context.Topics.AnyAsync(item => item.Id == topic.Id));
+            Assert.True(await context.Notes.AnyAsync(item => item.Id == note.Id));
+            context.Notes.Add(new Note { Id = Guid.NewGuid(), TopicId = Guid.NewGuid(), Title = "Invalid", Content = "Text", CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow });
+            var error = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+            Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, Assert.IsType<PostgresException>(error.InnerException).SqlState);
+        }
+    }
 
     [PostgreSqlFact]
     public async Task CopyCreatesPrivateIndependentGraphAndResetsProgress()
@@ -187,7 +211,7 @@ public sealed class GraphPostgresTests : IAsyncLifetime
     public async Task ApiPersistsGraphAndChecksHierarchyAccessAndCompletion()
     {
         var subjectResponse = await owner.PostAsJsonAsync("/api/subjects", new SubjectInput("Backend", "private"));
-        Assert.Equal(HttpStatusCode.Created, subjectResponse.StatusCode);
+        Assert.True(subjectResponse.StatusCode == HttpStatusCode.Created, string.Join('\n', (await subjectResponse.Content.ReadAsStringAsync()).Split('\n').Take(4)));
         var subject = (await subjectResponse.Content.ReadFromJsonAsync<SubjectResponse>())!;
         var roadmapResponse = await owner.PostAsJsonAsync($"/api/subjects/{subject.Id}/roadmaps", new RoadmapInput("Roadmap"));
         Assert.Equal(HttpStatusCode.Created, roadmapResponse.StatusCode);

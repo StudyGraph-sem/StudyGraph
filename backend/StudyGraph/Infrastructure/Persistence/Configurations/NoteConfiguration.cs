@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using StudyGraph.Domain.Entities;
+using StudyGraph.Domain.Entities.Graph;
 
 namespace StudyGraph.Infrastructure.Persistence.Configurations;
 
@@ -25,5 +26,6 @@ public class NoteConfiguration : IEntityTypeConfiguration<Note>
             .IsRequired();
 
         builder.HasIndex(n => n.TopicId);
+        builder.HasOne<Topic>().WithMany().HasForeignKey(n => n.TopicId).OnDelete(DeleteBehavior.Restrict);
     }
 }
