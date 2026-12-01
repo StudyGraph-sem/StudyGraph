@@ -1,5 +1,10 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -7,8 +12,11 @@ using Microsoft.Extensions.Logging;
 using Npgsql;
 using RabbitMQ.Client;
 using StudyGraph.Application.Events;
+using StudyGraph.Application.Graph.DTOs.Responses;
+using StudyGraph.Application.Services.Implementations;
 using StudyGraph.Application.Services.Interfaces;
 using StudyGraph.Domain.Entities;
+using StudyGraph.Domain.Entities.Graph;
 using StudyGraph.Infrastructure.Messaging;
 using StudyGraph.Infrastructure.Persistence;
 
@@ -24,6 +32,8 @@ public sealed class MessagingTests : IAsyncLifetime
     private RabbitMqClient client = null!;
     private readonly CountingHandler handler = new();
     private TopicCompletedConsumer? consumer;
+    private WebApplicationFactory<Program>? application;
+    private readonly string jwtKey = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(48));
     private OutboxWorker? outboxWorker;
     private string Schema => "messaging_test_" + testId;
 
@@ -32,7 +42,7 @@ public sealed class MessagingTests : IAsyncLifetime
         var config = new ConfigurationBuilder().AddUserSecrets<Program>().AddEnvironmentVariables().Build();
         var source = Environment.GetEnvironmentVariable("STUDYGRAPH_TEST_CONNECTION") ?? config.GetConnectionString("DefaultConnection")
             ?? throw new InvalidOperationException("A test PostgreSQL connection is required.");
-        connectionString = new NpgsqlConnectionStringBuilder(source) { SearchPath = Schema }.ConnectionString;
+        connectionString = new NpgsqlConnectionStringBuilder(source) { Database = "studygraph_messaging_tests", SearchPath = Schema }.ConnectionString;
         await using (var connection = new NpgsqlConnection(connectionString))
         {
             await connection.OpenAsync();
@@ -65,6 +75,7 @@ public sealed class MessagingTests : IAsyncLifetime
     }
     public async Task DisposeAsync()
     {
+        if (application is not null) await application.DisposeAsync();
         if (outboxWorker is not null)
         {
             await outboxWorker.StopAsync(new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token);
@@ -305,6 +316,179 @@ public sealed class MessagingTests : IAsyncLifetime
         });
         Assert.InRange(deliveries, 1, 7);
         Assert.Equal(0, handler.Invocations);
+    }
+    private HttpClient AuthenticatedClient(Guid? userId, string role = "User")
+    {
+        application ??= new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        {
+            host.UseEnvironment("Development");
+            host.ConfigureLogging(logging => logging.ClearProviders());
+            host.UseSetting("ConnectionStrings:DefaultConnection", connectionString);
+            host.UseSetting("Jwt:Key", jwtKey);
+            host.UseSetting("Jwt:Issuer", "StudyGraph");
+            host.UseSetting("Jwt:Audience", "StudyGraph.Client");
+            host.UseSetting("RabbitMq:Enabled", "false");
+        });
+        var http = application.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        if (userId is Guid id)
+        {
+            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
+                ["Jwt:Key"] = jwtKey, ["Jwt:Issuer"] = "StudyGraph", ["Jwt:Audience"] = "StudyGraph.Client"
+            }).Build();
+            var (token, _) = new JwtTokenService(config).GenerateAccessToken(new User { Id = id, Email = "test@example.com", Role = role });
+            http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
+        return http;
+    }
+    private async Task<Guid> AddUser(string role = "User")
+    {
+        var id = Guid.NewGuid();
+        await using var context = Context();
+        context.Users.Add(new User { Id = id, Email = id + "@example.com", DisplayName = "Test user", PasswordHash = "not-used", Role = role, CreatedAt = DateTime.UtcNow });
+        await context.SaveChangesAsync();
+        return id;
+    }
+    private async Task<(Guid OwnerId, Guid TopicId, Guid RoadmapId)> PersonalGraph(bool parent = false)
+    {
+        var ownerId = await AddUser();
+        var subjectId = Guid.NewGuid();
+        var roadmapId = Guid.NewGuid();
+        var topicId = Guid.NewGuid();
+        await using var context = Context();
+        context.Subjects.Add(new Subject { Id = subjectId, OwnerUserId = ownerId, Title = "Personal subject", Visibility = SubjectVisibility.Private });
+        context.Roadmaps.Add(new Roadmap { Id = roadmapId, SubjectId = subjectId, Title = "Personal roadmap" });
+        context.Topics.Add(new Topic { Id = topicId, RoadmapId = roadmapId, Title = "Personal topic", ImportanceWeight = 1, StudyStatus = StudyStatus.NotStarted });
+        if (parent)
+        {
+            var childId = Guid.NewGuid();
+            context.Topics.Add(new Topic { Id = childId, RoadmapId = roadmapId, Title = "Child", ImportanceWeight = 1, StudyStatus = StudyStatus.NotStarted });
+            context.TopicDependencies.Add(new TopicDependency { RoadmapId = roadmapId, TopicId = childId, PrerequisiteTopicId = topicId });
+        }
+        await context.SaveChangesAsync();
+        return (ownerId, topicId, roadmapId);
+    }
+    private static Task<HttpResponseMessage> SetStatus(HttpClient http, Guid topicId, string status) =>
+        http.PatchAsJsonAsync($"/api/topics/{topicId}/status", new { studyStatus = status });
+    [Fact]
+    public async Task ConfirmedTopicCompletionTravelsFromHttpToConsumer()
+    {
+        var graph = await PersonalGraph();
+        using var http = AuthenticatedClient(graph.OwnerId);
+        Assert.Equal(HttpStatusCode.OK, (await SetStatus(http, graph.TopicId, "completed")).StatusCode);
+        await using (var context = Context())
+        {
+            Assert.Equal(StudyStatus.Completed, (await context.Topics.SingleAsync()).StudyStatus);
+            var row = await context.Set<OutboxMessage>().SingleAsync();
+            Assert.Null(row.PublishedAt);
+            var message = JsonSerializer.Deserialize<TopicCompleted>(row.Payload)!;
+            Assert.Equal(graph.OwnerId, message.UserId);
+            Assert.Equal(graph.TopicId, message.TopicId);
+            Assert.Equal(graph.RoadmapId, message.RoadmapId);
+        }
+        await StartConsumer();
+        outboxWorker = services.GetRequiredService<OutboxWorker>();
+        await outboxWorker.StartAsync(CancellationToken.None);
+        await WaitUntil(async () => await ProcessedCount() == 1);
+        await using var check = Context();
+        Assert.NotNull((await check.Set<OutboxMessage>().SingleAsync()).PublishedAt);
+        Assert.Equal(1, handler.Invocations);
+    }
+    [Fact]
+    public async Task RepeatedCompletionIsNoopButReopenedTopicCreatesNewEvent()
+    {
+        var graph = await PersonalGraph();
+        using var http = AuthenticatedClient(graph.OwnerId);
+        foreach (var status in new[] { "completed", "completed", "in_progress", "completed", "completed" })
+            Assert.Equal(HttpStatusCode.OK, (await SetStatus(http, graph.TopicId, status)).StatusCode);
+        await using var context = Context();
+        var events = await context.Set<OutboxMessage>().ToListAsync();
+        Assert.Equal(2, events.Count);
+        Assert.Equal(2, events.Select(item => item.Id).Distinct().Count());
+    }
+    [Fact]
+    public async Task ConcurrentCompletionCreatesOnlyOneEvent()
+    {
+        var graph = await PersonalGraph();
+        using var http = AuthenticatedClient(graph.OwnerId);
+        var responses = await Task.WhenAll(SetStatus(http, graph.TopicId, "completed"), SetStatus(http, graph.TopicId, "completed"));
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+        await using var context = Context();
+        Assert.Equal(1, await context.Set<OutboxMessage>().CountAsync());
+    }
+    [Fact]
+    public async Task AdminCompletionBelongsToOwnerRatherThanActor()
+    {
+        var graph = await PersonalGraph();
+        var adminId = await AddUser("Admin");
+        using var http = AuthenticatedClient(adminId, "Admin");
+        Assert.Equal(HttpStatusCode.OK, (await SetStatus(http, graph.TopicId, "completed")).StatusCode);
+        await using var context = Context();
+        var message = JsonSerializer.Deserialize<TopicCompleted>((await context.Set<OutboxMessage>().SingleAsync()).Payload)!;
+        Assert.Equal(graph.OwnerId, message.UserId);
+        Assert.NotEqual(adminId, message.UserId);
+    }
+    [Fact]
+    public async Task DeniedInvalidAndParentChangesCreateNoEvents()
+    {
+        var graph = await PersonalGraph();
+        using var anonymous = AuthenticatedClient(null);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await SetStatus(anonymous, graph.TopicId, "completed")).StatusCode);
+        using var other = AuthenticatedClient(await AddUser());
+        Assert.Equal(HttpStatusCode.Forbidden, (await SetStatus(other, graph.TopicId, "completed")).StatusCode);
+        using var owner = AuthenticatedClient(graph.OwnerId);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SetStatus(owner, graph.TopicId, "invalid")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await SetStatus(owner, Guid.NewGuid(), "completed")).StatusCode);
+        var parent = await PersonalGraph(true);
+        using var parentOwner = AuthenticatedClient(parent.OwnerId);
+        Assert.Equal(HttpStatusCode.Conflict, (await SetStatus(parentOwner, parent.TopicId, "completed")).StatusCode);
+        await using var context = Context();
+        Assert.Equal(0, await context.Set<OutboxMessage>().CountAsync());
+        Assert.All(await context.Topics.ToListAsync(), topic => Assert.Equal(StudyStatus.NotStarted, topic.StudyStatus));
+    }
+    [Fact]
+    public async Task FailedOutboxInsertRollsBackActualTopicStatus()
+    {
+        var graph = await PersonalGraph();
+        await using (var context = Context())
+            await context.Database.ExecuteSqlRawAsync("ALTER TABLE outbox_messages ADD CONSTRAINT test_reject_events CHECK (false)");
+        using var http = AuthenticatedClient(graph.OwnerId);
+        Assert.Equal(HttpStatusCode.InternalServerError, (await SetStatus(http, graph.TopicId, "completed")).StatusCode);
+        await using var check = Context();
+        Assert.Equal(StudyStatus.NotStarted, (await check.Topics.SingleAsync()).StudyStatus);
+        Assert.Equal(0, await check.Set<OutboxMessage>().CountAsync());
+        await using var scope = services.CreateAsyncScope();
+        Assert.False(await scope.ServiceProvider.GetRequiredService<OutboxDispatcher>().DispatchNextAsync(CancellationToken.None));
+    }
+    [Fact]
+    public async Task PersonalRoadmapCopyHasIndependentCompletionEvent()
+    {
+        var source = await PersonalGraph();
+        await using (var context = Context())
+        {
+            (await context.Subjects.SingleAsync()).Visibility = SubjectVisibility.Public;
+            (await context.Topics.SingleAsync()).StudyStatus = StudyStatus.Completed;
+            await context.SaveChangesAsync();
+        }
+        var learnerId = await AddUser();
+        using var learner = AuthenticatedClient(learnerId);
+        var response = await learner.PostAsync($"/api/roadmaps/{source.RoadmapId}/copy", null);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var copy = (await response.Content.ReadFromJsonAsync<RoadmapCopyResponse>())!;
+        Guid copiedTopicId;
+        await using (var context = Context())
+        {
+            var copied = await context.Topics.SingleAsync(topic => topic.RoadmapId == copy.Roadmap.Id);
+            copiedTopicId = copied.Id;
+            Assert.NotEqual(source.TopicId, copiedTopicId);
+            Assert.Equal(StudyStatus.NotStarted, copied.StudyStatus);
+        }
+        Assert.Equal(HttpStatusCode.OK, (await SetStatus(learner, copiedTopicId, "completed")).StatusCode);
+        await using var check = Context();
+        Assert.Equal(StudyStatus.Completed, (await check.Topics.SingleAsync(topic => topic.Id == source.TopicId)).StudyStatus);
+        var message = JsonSerializer.Deserialize<TopicCompleted>((await check.Set<OutboxMessage>().SingleAsync()).Payload)!;
+        Assert.Equal(learnerId, message.UserId);
+        Assert.Equal(copiedTopicId, message.TopicId);
+        Assert.Equal(copy.Roadmap.Id, message.RoadmapId);
     }
     private sealed class CountingHandler : ITopicCompletedHandler
     {
