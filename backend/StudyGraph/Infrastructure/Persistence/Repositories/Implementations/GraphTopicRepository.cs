@@ -1,13 +1,15 @@
 using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using StudyGraph.Application.Events;
 using StudyGraph.Application.Graph.Repositories.Interfaces;
 using StudyGraph.Application.Graph.Services.Implementations;
+using StudyGraph.Application.Services.Interfaces;
 using StudyGraph.Domain.Entities.Graph;
 
 namespace StudyGraph.Infrastructure.Persistence.Repositories.Implementations;
 
-public sealed class GraphTopicRepository(AppDbContext context) : IGraphTopicRepository
+public sealed class GraphTopicRepository(AppDbContext context, ITopicCompletionOutbox outbox, TimeProvider clock) : IGraphTopicRepository
 {
     public Task<Topic?> FindTopicAsync(Guid id, CancellationToken ct) => context.Topics.SingleOrDefaultAsync(x => x.Id == id, ct);
     public async Task<IReadOnlyList<Topic>> ListTopicsAsync(Guid id, CancellationToken ct) =>
@@ -40,7 +42,16 @@ public sealed class GraphTopicRepository(AppDbContext context) : IGraphTopicRepo
         if (context.Entry(topic).State == EntityState.Detached) return TopicStatusUpdateResult.NotFound;
         if (await context.TopicDependencies.AnyAsync(link => link.RoadmapId == topic.RoadmapId && link.PrerequisiteTopicId == topic.Id, ct))
             return TopicStatusUpdateResult.HasChildren;
+        if (topic.StudyStatus == status) return TopicStatusUpdateResult.Updated;
+
+        var ownerId = await context.Roadmaps.Where(roadmap => roadmap.Id == topic.RoadmapId)
+            .Join(context.Subjects, roadmap => roadmap.SubjectId, subject => subject.Id, (_, subject) => subject.OwnerUserId)
+            .SingleOrDefaultAsync(ct);
+        if (ownerId == Guid.Empty) return TopicStatusUpdateResult.NotFound;
+
         topic.StudyStatus = status;
+        if (status == StudyStatus.Completed)
+            outbox.Enqueue(TopicCompleted.Create(ownerId, topic.Id, topic.RoadmapId, clock.GetUtcNow()));
         if (!await TrySaveAsync(ct)) return TopicStatusUpdateResult.NotFound;
         await transaction.CommitAsync(ct);
         return TopicStatusUpdateResult.Updated;
