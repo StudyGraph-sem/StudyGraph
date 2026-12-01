@@ -1,3 +1,4 @@
+using StudyGraph.Infrastructure.Messaging;
 using System.Text.Json.Serialization;
 using StudyGraph.Application.Validators;
 using System.Threading.RateLimiting;
@@ -129,6 +130,20 @@ builder.Services.AddScoped<IReportRepository, ReportRepository>();
 builder.Services.AddScoped<IStatisticsService, StatisticsService>();
 builder.Services.AddScoped<IReportService, ReportService>();
 builder.Services.AddSingleton<IPdfReportService, PdfReportService>();
+var rabbitMq = builder.Configuration.GetSection("RabbitMq").Get<RabbitMqOptions>() ?? new();
+builder.Services.AddSingleton(rabbitMq);
+builder.Services.AddScoped<ITopicCompletionOutbox, TopicCompletionOutbox>();
+builder.Services.AddScoped<ITopicCompletedHandler, TopicCompletedHandler>();
+builder.Services.AddScoped<ITopicCompletedProcessor, TopicCompletedProcessor>();
+if (rabbitMq.Enabled)
+{
+    rabbitMq.Validate();
+    builder.Services.AddSingleton<RabbitMqClient>();
+    builder.Services.AddSingleton<ITopicCompletedPublisher>(services => services.GetRequiredService<RabbitMqClient>());
+    builder.Services.AddScoped<OutboxDispatcher>();
+    builder.Services.AddHostedService<OutboxWorker>();
+    builder.Services.AddHostedService<TopicCompletedConsumer>();
+}
 var app = builder.Build();
 
 
