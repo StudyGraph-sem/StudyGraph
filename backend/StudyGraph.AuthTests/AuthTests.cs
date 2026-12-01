@@ -67,6 +67,7 @@ public sealed class AuthTests : IAsyncLifetime
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand($"DROP SCHEMA IF EXISTS {schema} CASCADE", connection);
         await command.ExecuteNonQueryAsync();
+        NpgsqlConnection.ClearPool(connection);
     }
 
     private AppDbContext Context() => new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString).Options);
