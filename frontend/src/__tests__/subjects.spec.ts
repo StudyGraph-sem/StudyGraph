@@ -38,6 +38,16 @@ beforeEach(() => {
 })
 
 describe('Предметы', () => {
+  it('показывает переход к графу роадмапа', async () => {
+    const wrapper = mount(SubjectsView, {
+      global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
+    })
+    await flushPromises()
+    const link = wrapper.get('.roadmap-graph-link')
+    expect(link.text()).toBe('Открыть граф')
+    expect(link.attributes('href')).toBe('/roadmaps/r1')
+  })
+
   it('показывает роадмапы выбранного предмета и скрывает редактирование чужого', async () => {
     const wrapper = mount(SubjectsView)
     await flushPromises()
@@ -165,7 +175,8 @@ describe('Предметы', () => {
     await flushPromises()
     expect(wrapper.get('.roadmap-list strong').text()).toBe('Алгебра')
     expect(wrapper.find('.roadmap-add').exists()).toBe(false)
-    expect(wrapper.find('.roadmap-actions').exists()).toBe(false)
+    expect(wrapper.find('.roadmap-actions button').exists()).toBe(false)
+    expect(wrapper.find('.roadmap-graph-link').exists()).toBe(true)
   })
 
   it('закрывает форму роадмапа при выборе другого предмета', async () => {
