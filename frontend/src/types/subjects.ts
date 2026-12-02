@@ -25,3 +25,8 @@ export interface RoadmapInput {
   title: string
   description: string | null
 }
+
+export interface RoadmapCopyResult {
+  subject: Subject
+  roadmap: RoadmapSummary
+}

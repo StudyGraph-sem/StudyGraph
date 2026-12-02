@@ -1,6 +1,6 @@
 import { useAuthStore } from '@/stores/auth'
 import type { RoadmapGraph, StudyStatus, Topic, TopicInput, TopicLink } from '@/types/graph'
-import type { RoadmapSummary, Subject } from '@/types/subjects'
+import type { RoadmapCopyResult, RoadmapSummary, Subject } from '@/types/subjects'
 import { shareHeaders } from '@/features/graph/share'
 
 export function useGraphApi() {
@@ -10,6 +10,7 @@ export function useGraphApi() {
     roadmap: (roadmapId: string, subjectId = '') => auth.authorizedRequest<RoadmapSummary>(`/roadmaps/${id(roadmapId)}`, { headers: shareHeaders(subjectId) }),
     subject: (subjectId: string) => auth.authorizedRequest<Subject>(`/subjects/${id(subjectId)}`, { headers: shareHeaders(subjectId) }),
     graph: (roadmapId: string, subjectId = '') => auth.authorizedRequest<RoadmapGraph>(`/roadmaps/${id(roadmapId)}/graph`, { headers: shareHeaders(subjectId) }),
+    copy: (roadmapId: string, subjectId: string) => auth.authorizedRequest<RoadmapCopyResult>(`/roadmaps/${id(roadmapId)}/copy`, { method: 'POST', headers: shareHeaders(subjectId) }),
     createTopic: (roadmapId: string, input: TopicInput) =>
       auth.authorizedRequest<Topic>(`/roadmaps/${id(roadmapId)}/topics`, { method: 'POST', body: JSON.stringify(input) }),
     updateTopic: (topicId: string, input: TopicInput) =>
