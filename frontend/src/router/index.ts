@@ -6,7 +6,7 @@ import ProfileView from '@/views/ProfileView.vue'
 import SubjectsView from '@/views/SubjectsView.vue'
 
 export function safeRedirect(value: unknown): string {
-  return typeof value === 'string' && (value === '/profile' || value === '/subjects')
+  return typeof value === 'string' && (value === '/profile' || value === '/subjects' || /^\/roadmaps\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value))
     ? value
     : '/profile'
 }
@@ -18,6 +18,7 @@ const router = createRouter({
     { path: '/register', component: RegisterView, meta: { guestOnly: true } },
     { path: '/profile', component: ProfileView, meta: { requiresAuth: true } },
     { path: '/subjects', component: SubjectsView, meta: { requiresAuth: true } },
+    { path: '/roadmaps/:roadmapId', component: () => import('@/views/RoadmapGraphView.vue'), meta: { requiresAuth: true } },
     { path: '/:pathMatch(.*)*', redirect: '/profile' },
   ],
 })

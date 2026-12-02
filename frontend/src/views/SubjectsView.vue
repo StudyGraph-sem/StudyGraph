@@ -356,12 +356,14 @@ onMounted(() => loadSubjects())
               <ul v-else class="roadmap-list">
                 <li v-for="roadmap in roadmaps" :key="roadmap.id">
                   <span class="roadmap-icon" aria-hidden="true">⌘</span
-                  ><span class="roadmap-info"
+                  ><RouterLink class="roadmap-info roadmap-open" :to="`/roadmaps/${roadmap.id}`"
                     ><strong>{{ roadmap.title }}</strong
-                    ><small v-if="roadmap.description">{{ roadmap.description }}</small></span
+                    ><small v-if="roadmap.description">{{ roadmap.description }}</small></RouterLink
                   >
-                  <div v-if="selected.canManage" class="roadmap-actions">
+                  <div class="roadmap-actions">
+                    <RouterLink class="roadmap-graph-link" :to="`/roadmaps/${roadmap.id}`">Открыть граф</RouterLink>
                     <button
+                      v-if="selected.canManage"
                       type="button"
                       :disabled="saving"
                       :aria-label="`Изменить роадмап ${roadmap.title}`"
@@ -370,6 +372,7 @@ onMounted(() => loadSubjects())
                       Изменить
                     </button>
                     <button
+                      v-if="selected.canManage"
                       type="button"
                       :disabled="saving"
                       :aria-label="`Удалить роадмап ${roadmap.title}`"
@@ -877,6 +880,13 @@ main:has(.subjects-page) {
   min-width: 0;
   flex: 1;
 }
+.roadmap-open {
+  color: inherit;
+  text-decoration: none;
+}
+.roadmap-open:hover strong {
+  text-decoration: underline;
+}
 .roadmap-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1073,6 +1083,14 @@ main:has(.subjects-page) {
     flex-direction: column;
     padding-top: 28px;
     padding-bottom: 24px;
+  }
+  .roadmap-graph-link {
+    align-self: center;
+    color: #242424;
+    font-size: 12px;
+    font-weight: bold;
+    text-decoration: underline;
+    white-space: nowrap;
   }
   .page-heading {
     flex-shrink: 0;
