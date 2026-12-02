@@ -522,9 +522,10 @@ components:
       allOf:
         - $ref: '#/components/schemas/SubjectInput'
         - type: object
-          required: [id]
+          required: [id, canManage]
           properties:
             id: { type: string, format: uuid }
+            canManage: { type: boolean }
     Visibility:
       type: string
       enum: [private, public, unlisted]

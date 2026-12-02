@@ -213,6 +213,7 @@ public sealed class GraphPostgresTests : IAsyncLifetime
         var subjectResponse = await owner.PostAsJsonAsync("/api/subjects", new SubjectInput("Backend", "private"));
         Assert.True(subjectResponse.StatusCode == HttpStatusCode.Created, string.Join('\n', (await subjectResponse.Content.ReadAsStringAsync()).Split('\n').Take(4)));
         var subject = (await subjectResponse.Content.ReadFromJsonAsync<SubjectResponse>())!;
+        Assert.True(subject.CanManage);
         var roadmapResponse = await owner.PostAsJsonAsync($"/api/subjects/{subject.Id}/roadmaps", new RoadmapInput("Roadmap"));
         Assert.Equal(HttpStatusCode.Created, roadmapResponse.StatusCode);
         var roadmap = (await roadmapResponse.Content.ReadFromJsonAsync<RoadmapResponse>())!;

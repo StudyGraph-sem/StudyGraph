@@ -7,7 +7,10 @@ const auth = useAuthStore()
   <header>
     <strong>StudyGraph</strong>
     <nav aria-label="Основная навигация">
-      <template v-if="auth.authenticated"><RouterLink to="/profile">Профиль</RouterLink></template>
+      <template v-if="auth.authenticated"
+        ><RouterLink to="/subjects">Предметы</RouterLink
+        ><RouterLink to="/profile">Профиль</RouterLink></template
+      >
       <template v-else>
         <RouterLink to="/login">Вход</RouterLink>
         <RouterLink to="/register">Регистрация</RouterLink>

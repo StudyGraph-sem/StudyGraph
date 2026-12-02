@@ -90,7 +90,7 @@ public static class GraphTopicEndpoints
         var subject = result.Subject!;
         var roadmap = result.Roadmap!;
         var response = new RoadmapCopyResponse(
-            new SubjectResponse(subject.Id, subject.Title, "private", subject.Description),
+            new SubjectResponse(subject.Id, subject.Title, "private", subject.Description, true),
             new RoadmapResponse(roadmap.Id, subject.Id, roadmap.Title, roadmap.Description));
         return Results.Created($"/api/roadmaps/{roadmap.Id}", response);
     }
