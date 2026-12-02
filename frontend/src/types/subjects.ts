@@ -20,3 +20,8 @@ export interface RoadmapSummary {
   title: string
   description: string | null
 }
+
+export interface RoadmapInput {
+  title: string
+  description: string | null
+}

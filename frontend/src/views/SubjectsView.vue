@@ -2,9 +2,17 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError } from '@/api/http'
 import { useSubjectsApi } from '@/api/subjects'
-import type { RoadmapSummary, Subject, SubjectInput, SubjectVisibility } from '@/types/subjects'
+import { useRoadmapsApi } from '@/api/roadmaps'
+import type {
+  RoadmapInput,
+  RoadmapSummary,
+  Subject,
+  SubjectInput,
+  SubjectVisibility,
+} from '@/types/subjects'
 
 const api = useSubjectsApi()
+const roadmapApi = useRoadmapsApi()
 const subjects = ref<Subject[]>([])
 const selectedId = ref<string | null>(null)
 const selected = computed(
@@ -30,22 +38,37 @@ const error = ref('')
 const actionError = ref('')
 const formMode = ref<'create' | 'edit' | null>(null)
 const confirmDelete = ref(false)
+const roadmapFormMode = ref<'create' | 'edit' | null>(null)
+const roadmapEditingId = ref<string | null>(null)
+const roadmapToDelete = ref<RoadmapSummary | null>(null)
+const roadmapForm = reactive({ title: '', description: '' })
 const form = reactive<{ title: string; description: string; visibility: SubjectVisibility }>({
   title: '',
   description: '',
   visibility: 'private',
 })
 
-function message(cause: unknown, action: 'list' | 'save' | 'delete' | 'roadmaps') {
+function message(
+  cause: unknown,
+  action: 'list' | 'save' | 'delete' | 'roadmaps' | 'roadmap-save' | 'roadmap-delete',
+) {
   if (cause instanceof ApiError) {
     if (cause.status === 0)
       return 'Не удалось связаться с сервером. Проверь подключение и попробуй снова.'
     if (cause.status === 401) return 'Сессия закончилась. Войди снова.'
     if (cause.status === 403) return 'У тебя нет доступа к этому действию.'
-    if (cause.status === 404) return 'Предмет не найден. Обнови список.'
+    if (cause.status === 404)
+      return action.startsWith('roadmap')
+        ? 'Роадмап или предмет не найден. Обнови список.'
+        : 'Предмет не найден. Обнови список.'
     if (cause.status === 409 && action === 'delete')
       return 'Сначала удали роадмапы в этом предмете.'
-    if (cause.status === 400) return 'Проверь название и остальные данные предмета.'
+    if (cause.status === 409 && action === 'roadmap-delete')
+      return 'Сначала удали темы в этом роадмапе.'
+    if (cause.status === 400)
+      return action === 'roadmap-save'
+        ? 'Проверь название роадмапа.'
+        : 'Проверь название и остальные данные предмета.'
   }
   return action === 'roadmaps'
     ? 'Не удалось загрузить роадмапы. Попробуй снова.'
@@ -73,6 +96,8 @@ watch([selectedId, roadmapReloadKey], async ([id], _, onCleanup) => {
   actionError.value = ''
   confirmDelete.value = false
   formMode.value = null
+  roadmapFormMode.value = null
+  roadmapToDelete.value = null
   if (!id) {
     roadmapsLoading.value = false
     return
@@ -104,6 +129,8 @@ function openCreate() {
   form.visibility = 'private'
   actionError.value = ''
   confirmDelete.value = false
+  roadmapFormMode.value = null
+  roadmapToDelete.value = null
   formMode.value = 'create'
 }
 function openEdit() {
@@ -113,6 +140,8 @@ function openEdit() {
   form.visibility = selected.value.visibility
   actionError.value = ''
   confirmDelete.value = false
+  roadmapFormMode.value = null
+  roadmapToDelete.value = null
   formMode.value = 'edit'
 }
 function closeForm() {
@@ -122,6 +151,75 @@ function closeForm() {
 function setDeleteConfirmation(value: boolean) {
   confirmDelete.value = value
   actionError.value = ''
+}
+function openRoadmapForm(roadmap?: RoadmapSummary) {
+  if (!selected.value?.canManage || saving.value || roadmapsLoading.value || roadmapError.value)
+    return
+  formMode.value = null
+  confirmDelete.value = false
+  roadmapToDelete.value = null
+  actionError.value = ''
+  roadmapEditingId.value = roadmap?.id ?? null
+  roadmapForm.title = roadmap?.title ?? ''
+  roadmapForm.description = roadmap?.description ?? ''
+  roadmapFormMode.value = roadmap ? 'edit' : 'create'
+}
+function closeRoadmapForm() {
+  roadmapFormMode.value = null
+  actionError.value = ''
+}
+function askDeleteRoadmap(roadmap: RoadmapSummary) {
+  if (!selected.value?.canManage || saving.value) return
+  formMode.value = null
+  roadmapFormMode.value = null
+  confirmDelete.value = false
+  roadmapToDelete.value = roadmap
+  actionError.value = ''
+}
+function cancelRoadmapDelete() {
+  roadmapToDelete.value = null
+  actionError.value = ''
+}
+async function saveRoadmap() {
+  if (!selected.value?.canManage || !roadmapFormMode.value) return
+  const title = roadmapForm.title.trim()
+  if (!title) {
+    actionError.value = 'Введи название роадмапа.'
+    return
+  }
+  const input: RoadmapInput = { title, description: roadmapForm.description.trim() || null }
+  const subjectId = selected.value.id
+  const editingId = roadmapFormMode.value === 'edit' ? roadmapEditingId.value : null
+  saving.value = true
+  actionError.value = ''
+  try {
+    const saved = editingId
+      ? await roadmapApi.update(editingId, input)
+      : await roadmapApi.create(subjectId, input)
+    roadmaps.value = editingId
+      ? roadmaps.value.map((item) => (item.id === saved.id ? saved : item))
+      : [...roadmaps.value, saved]
+    roadmapFormMode.value = null
+  } catch (cause) {
+    actionError.value = message(cause, 'roadmap-save')
+  } finally {
+    saving.value = false
+  }
+}
+async function removeRoadmap() {
+  if (!selected.value?.canManage || !roadmapToDelete.value) return
+  const id = roadmapToDelete.value.id
+  saving.value = true
+  actionError.value = ''
+  try {
+    await roadmapApi.remove(id)
+    roadmaps.value = roadmaps.value.filter((roadmap) => roadmap.id !== id)
+    roadmapToDelete.value = null
+  } catch (cause) {
+    actionError.value = message(cause, 'roadmap-delete')
+  } finally {
+    saving.value = false
+  }
 }
 async function save() {
   const title = form.title.trim()
@@ -231,7 +329,19 @@ onMounted(() => loadSubjects())
           <article class="front-file" :class="{ 'front-fewer': backSubjects.length < 3 }">
             <div class="front-file-top">
               <h3>{{ selected.title }}</h3>
-              <button v-if="selected.canManage" class="folder-edit" type="button" :disabled="saving" @click="openEdit">Редактировать</button>
+              <div v-if="selected.canManage" class="folder-actions">
+                <button
+                  class="roadmap-add"
+                  type="button"
+                  :disabled="saving || roadmapsLoading || !!roadmapError"
+                  @click="openRoadmapForm()"
+                >
+                  ＋ Создать роадмап
+                </button>
+                <button class="folder-edit" type="button" :disabled="saving" @click="openEdit">
+                  Редактировать
+                </button>
+              </div>
               <span v-else>Только просмотр</span>
             </div>
             <div class="front-file-body">
@@ -246,10 +356,28 @@ onMounted(() => loadSubjects())
               <ul v-else class="roadmap-list">
                 <li v-for="roadmap in roadmaps" :key="roadmap.id">
                   <span class="roadmap-icon" aria-hidden="true">⌘</span
-                  ><span
+                  ><span class="roadmap-info"
                     ><strong>{{ roadmap.title }}</strong
                     ><small v-if="roadmap.description">{{ roadmap.description }}</small></span
                   >
+                  <div v-if="selected.canManage" class="roadmap-actions">
+                    <button
+                      type="button"
+                      :disabled="saving"
+                      :aria-label="`Изменить роадмап ${roadmap.title}`"
+                      @click="openRoadmapForm(roadmap)"
+                    >
+                      Изменить
+                    </button>
+                    <button
+                      type="button"
+                      :disabled="saving"
+                      :aria-label="`Удалить роадмап ${roadmap.title}`"
+                      @click="askDeleteRoadmap(roadmap)"
+                    >
+                      Удалить
+                    </button>
+                  </div>
                 </li>
               </ul>
             </div>
@@ -272,7 +400,48 @@ onMounted(() => loadSubjects())
       </section>
 
       <aside class="side-panel">
-        <form v-if="formMode" class="subject-form" @submit.prevent="save">
+        <form v-if="roadmapFormMode" class="subject-form" @submit.prevent="saveRoadmap">
+          <h2>{{ roadmapFormMode === 'create' ? 'Новый роадмап' : 'Изменить роадмап' }}</h2>
+          <label for="roadmap-title">Название</label>
+          <input
+            id="roadmap-title"
+            v-model="roadmapForm.title"
+            maxlength="200"
+            required
+            :disabled="saving"
+            autocomplete="off"
+          />
+          <label for="roadmap-description">Описание <span>необязательно</span></label>
+          <textarea
+            id="roadmap-description"
+            v-model="roadmapForm.description"
+            rows="4"
+            :disabled="saving"
+          ></textarea>
+          <p v-if="actionError" class="action-error" role="alert">{{ actionError }}</p>
+          <div class="form-actions">
+            <button class="button dark" type="submit" :disabled="saving">
+              {{ saving ? 'Сохраняем…' : 'Сохранить' }}
+            </button>
+            <button class="button" type="button" :disabled="saving" @click="closeRoadmapForm">
+              Отмена
+            </button>
+          </div>
+        </form>
+        <div v-else-if="roadmapToDelete" class="roadmap-delete-confirm">
+          <h2>Удалить роадмап?</h2>
+          <p>Удалить «{{ roadmapToDelete.title }}»?</p>
+          <p v-if="actionError" class="action-error" role="alert">{{ actionError }}</p>
+          <div class="form-actions">
+            <button class="button dark" type="button" :disabled="saving" @click="removeRoadmap">
+              {{ saving ? 'Удаляем…' : 'Удалить' }}
+            </button>
+            <button class="button" type="button" :disabled="saving" @click="cancelRoadmapDelete">
+              Отмена
+            </button>
+          </div>
+        </div>
+        <form v-else-if="formMode" class="subject-form" @submit.prevent="save">
           <h2>{{ formMode === 'create' ? 'Новый предмет' : 'Изменить предмет' }}</h2>
           <label for="subject-title">Название</label
           ><input
@@ -300,12 +469,7 @@ onMounted(() => loadSubjects())
           <div class="form-actions">
             <button class="button dark" type="submit" :disabled="saving">
               {{ saving ? 'Сохраняем…' : 'Сохранить' }}</button
-            ><button
-              class="button"
-              type="button"
-              :disabled="saving"
-              @click="closeForm"
-            >
+            ><button class="button" type="button" :disabled="saving" @click="closeForm">
               Отмена
             </button>
           </div>
@@ -631,6 +795,32 @@ main:has(.subjects-page) {
   color: #777;
   white-space: nowrap;
 }
+.folder-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.roadmap-add {
+  border: 0;
+  background: none;
+  padding: 4px 0;
+  margin: 0;
+  color: #242424;
+  font-size: 12px;
+  font-weight: bold;
+  white-space: nowrap;
+}
+.roadmap-add:hover:not(:disabled),
+.roadmap-actions button:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.roadmap-add:disabled,
+.roadmap-actions button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
 .folder-edit {
   border: 0;
   background: none;
@@ -680,6 +870,31 @@ main:has(.subjects-page) {
 }
 .roadmap-list strong {
   display: block;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.roadmap-info {
+  min-width: 0;
+  flex: 1;
+}
+.roadmap-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.roadmap-actions button {
+  border: 0;
+  background: none;
+  padding: 4px 0;
+  margin: 0;
+  color: #555;
+  font-size: 12px;
+}
+.roadmap-delete-confirm h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.roadmap-delete-confirm p {
   font-size: 14px;
   overflow-wrap: anywhere;
 }
@@ -914,6 +1129,28 @@ main:has(.subjects-page) {
   }
 }
 @media (min-width: 1001px) and (min-height: 650px) and (max-height: 760px) {
+  .subjects-page {
+    padding-top: 16px;
+    padding-bottom: 12px;
+  }
+  .page-heading {
+    margin-bottom: 12px;
+  }
+  .cabinet {
+    padding-top: 18px;
+    padding-bottom: 10px;
+  }
+  .cabinet-stage {
+    --file-step: 28px;
+    margin-top: 12px;
+  }
+  .front-file {
+    bottom: 35px;
+  }
+  .front-file-top {
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
   .side-panel {
     padding: 20px;
   }
@@ -953,6 +1190,18 @@ main:has(.subjects-page) {
   }
   .front-file-top {
     padding: 18px;
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .folder-actions {
+    justify-content: flex-start;
+  }
+  .roadmap-list li {
+    flex-wrap: wrap;
+  }
+  .roadmap-actions {
+    width: 100%;
+    padding-left: 58px;
   }
   .front-file-body {
     padding: 17px;
