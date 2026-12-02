@@ -16,6 +16,7 @@ it('передаёт ключ предмета при открытии его р
   await useSubjectsApi().roadmaps(subject)
   await useGraphApi().roadmap('roadmap', subject)
   await useGraphApi().graph('roadmap', subject)
+  await useGraphApi().copy('roadmap', subject)
   for (const [, options] of request.mock.calls) {
     expect(new Headers(options.headers).get('X-StudyGraph-Share-Token')).toBe(token)
   }

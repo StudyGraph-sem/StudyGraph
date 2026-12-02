@@ -20,6 +20,7 @@ const busy = ref(false)
 const loadError = ref('')
 const actionError = ref('')
 const notice = ref('')
+const copiedRoadmapId = ref<string | null>(null)
 const selectedTopicId = ref<string | null>(null)
 const selectedLink = ref<{ parentId: string; childId: string } | null>(null)
 const selectedTopic = computed(() => graph.value?.topics.find((topic) => topic.id === selectedTopicId.value) ?? null)
@@ -33,7 +34,7 @@ const levels = computed(() => [...new Set(graph.value?.topics.map((topic) => top
 const linkForm = reactive({ parentId: '', childId: '' })
 let loadVersion = 0
 
-function errorMessage(cause: unknown, action: 'load' | 'topic' | 'topic-delete' | 'link' | 'move' | 'status') {
+function errorMessage(cause: unknown, action: 'load' | 'topic' | 'topic-delete' | 'link' | 'move' | 'status' | 'copy') {
   if (cause instanceof ApiError) {
     if (cause.status === 0) return 'Не удалось связаться с сервером. Проверь подключение и попробуй снова.'
     if (cause.status === 401) return 'Сессия закончилась. Войди снова.'
@@ -46,6 +47,7 @@ function errorMessage(cause: unknown, action: 'load' | 'topic' | 'topic-delete' 
   }
   if (action === 'load') return 'Не удалось загрузить роадмап. Попробуй снова.'
   if (action === 'move') return 'Не удалось сохранить положение темы. Попробуй ещё раз.'
+  if (action === 'copy') return 'Не удалось создать копию роадмапа. Попробуй ещё раз.'
   return 'Не удалось выполнить действие. Попробуй снова.'
 }
 
@@ -53,9 +55,11 @@ async function load() {
   const version = ++loadVersion
   const id = roadmapId.value
   loading.value = true
+  busy.value = false
   loadError.value = ''
   actionError.value = ''
   notice.value = ''
+  copiedRoadmapId.value = null
   selectedTopicId.value = null
   selectedLink.value = null
   mode.value = 'details'
@@ -78,6 +82,23 @@ onBeforeUnmount(() => { loadVersion++ })
 
 async function refreshGraph() {
   graph.value = await api.graph(roadmapId.value, typeof route.query?.subject === 'string' ? route.query.subject : '')
+}
+async function copyRoadmap() {
+  const source = roadmap.value
+  const sourceSubject = subject.value
+  if (!source || !sourceSubject || canEdit.value || busy.value || copiedRoadmapId.value) return
+  const version = loadVersion
+  busy.value = true
+  actionError.value = ''
+  notice.value = ''
+  try {
+    const result = await api.copy(source.id, sourceSubject.id)
+    if (version === loadVersion) copiedRoadmapId.value = result.roadmap.id
+  } catch (cause) {
+    if (version === loadVersion) actionError.value = errorMessage(cause, 'copy')
+  } finally {
+    if (version === loadVersion) busy.value = false
+  }
 }
 async function perform<T>(action: () => Promise<T>, actionKind: 'topic' | 'topic-delete' | 'link' | 'status', after: (result: T) => void) {
   if (busy.value) return
@@ -218,7 +239,9 @@ function levelOf(topic: Topic) { return topic.level === null ? 'Уровень �
     <p v-if="loading" class="state" role="status">Загружаем роадмап…</p>
     <div v-else-if="loadError" class="state" role="alert"><p>{{ loadError }}</p><button class="button" type="button" @click="load">Попробовать снова</button></div>
     <template v-else-if="roadmap && graph">
-      <div class="page-heading"><div><h1>{{ roadmap.title }}</h1><p>{{ graph.isCompleted ? 'Роадмап завершён' : 'Твоя карта обучения' }}</p></div><div v-if="canEdit" class="toolbar"><button class="button" type="button" :disabled="busy || graph.topics.length < 2" @click="beginLink">Добавить связь</button><button class="button dark" type="button" :disabled="busy" @click="beginCreateTopic">＋ Добавить тему</button></div></div>
+      <div class="page-heading"><div><h1>{{ roadmap.title }}</h1><p>{{ graph.isCompleted ? 'Роадмап завершён' : canEdit ? 'Твоя карта обучения' : 'Роадмап для просмотра' }}</p></div><div v-if="canEdit" class="toolbar"><button class="button" type="button" :disabled="busy || graph.topics.length < 2" @click="beginLink">Добавить связь</button><button class="button dark" type="button" :disabled="busy" @click="beginCreateTopic">＋ Добавить тему</button></div><button v-else-if="!copiedRoadmapId" class="button dark" type="button" :disabled="busy" @click="copyRoadmap">{{ busy ? 'Создаём копию…' : 'Скопировать себе' }}</button></div>
+      <div v-if="!canEdit && !copiedRoadmapId" class="notice">Копия появится в новом личном предмете. Темы и связи сохранятся, прогресс начнётся заново; заметки не копируются.</div>
+      <div v-if="copiedRoadmapId" class="notice" role="status">Копия создана в твоих предметах. <RouterLink :to="`/roadmaps/${copiedRoadmapId}`">Открыть копию</RouterLink></div>
       <div v-if="notice" class="notice" role="status">{{ notice }}</div>
       <div v-if="actionError && mode === 'details'" class="action-error top-error" role="alert">{{ actionError }}</div>
       <div class="workspace">

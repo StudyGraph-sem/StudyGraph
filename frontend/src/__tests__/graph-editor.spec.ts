@@ -4,7 +4,7 @@ import { ApiError } from '@/api/http'
 import RoadmapGraphView from '@/views/RoadmapGraphView.vue'
 import type { RoadmapGraph, Topic } from '@/types/graph'
 
-const api = vi.hoisted(() => ({ roadmap: vi.fn(), subject: vi.fn(), graph: vi.fn(), createTopic: vi.fn(), updateTopic: vi.fn(), deleteTopic: vi.fn(), updateStatus: vi.fn(), createLink: vi.fn(), deleteLink: vi.fn() }))
+const api = vi.hoisted(() => ({ roadmap: vi.fn(), subject: vi.fn(), graph: vi.fn(), copy: vi.fn(), createTopic: vi.fn(), updateTopic: vi.fn(), deleteTopic: vi.fn(), updateStatus: vi.fn(), createLink: vi.fn(), deleteLink: vi.fn() }))
 const resetPosition = vi.hoisted(() => vi.fn())
 vi.mock('@/api/graph', () => ({ useGraphApi: () => api }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ params: { roadmapId: 'roadmap' } }) }))
@@ -20,7 +20,7 @@ const child = makeTopic('child', 'HTTP', { level: 2, positionX: 12, positionY: 1
 function example(): RoadmapGraph {
   return { roadmapId: 'roadmap', topics: [{ ...parent }, { ...child }], links: [{ roadmapId: 'roadmap', parentTopicId: 'parent', childTopicId: 'child' }], isCompleted: false }
 }
-function render() { return mount(RoadmapGraphView, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } }) }
+function render() { return mount(RoadmapGraphView, { global: { stubs: { RouterLink: { name: 'RouterLink', props: ['to'], template: '<a :href="to"><slot /></a>' } } } }) }
 beforeEach(() => {
   vi.resetAllMocks()
   api.roadmap.mockResolvedValue({ id: 'roadmap', subjectId: 'subject', title: 'Backend', description: null })
@@ -115,6 +115,33 @@ describe('Редактор графа', () => {
     expect(wrapper.text()).toContain('HTTP')
     expect(wrapper.find('#topic-status').exists()).toBe(false)
     expect(wrapper.findComponent({ name: 'GraphCanvas' }).props('canEdit')).toBe(false)
+  })
+
+  it('создаёт копию чужого роадмапа и предлагает её открыть', async () => {
+    api.subject.mockResolvedValue({ id: 'subject', title: 'Информатика', visibility: 'unlisted', canManage: false })
+    api.copy.mockResolvedValue({ subject: { id: 'own-subject' }, roadmap: { id: 'own-roadmap' } })
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.text()).toContain('прогресс начнётся заново')
+    expect(wrapper.text()).toContain('заметки не копируются')
+    await wrapper.findAll('button').find((button) => button.text() === 'Скопировать себе')!.trigger('click')
+    await flushPromises()
+    expect(api.copy).toHaveBeenCalledOnce()
+    expect(api.copy).toHaveBeenCalledWith('roadmap', 'subject')
+    expect(wrapper.get('[role="status"]').text()).toContain('Копия создана')
+    expect(wrapper.get('a[href="/roadmaps/own-roadmap"]').text()).toBe('Открыть копию')
+    expect(wrapper.findAll('button').some((button) => button.text() === 'Скопировать себе')).toBe(false)
+  })
+
+  it('сообщает об ошибке копирования и позволяет повторить', async () => {
+    api.subject.mockResolvedValue({ id: 'subject', title: 'Информатика', visibility: 'public', canManage: false })
+    api.copy.mockRejectedValue(new ApiError(403, 'Forbidden'))
+    const wrapper = render()
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text() === 'Скопировать себе')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('нет доступа')
+    expect(wrapper.findAll('button').some((button) => button.text() === 'Скопировать себе')).toBe(true)
   })
 
   it('удаляет выбранную связь после подтверждения', async () => {
