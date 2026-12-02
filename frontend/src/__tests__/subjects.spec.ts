@@ -10,7 +10,9 @@ const api = vi.hoisted(() => ({
   remove: vi.fn(),
   roadmaps: vi.fn(),
 }))
+const roadmapApi = vi.hoisted(() => ({ create: vi.fn(), update: vi.fn(), remove: vi.fn() }))
 vi.mock('@/api/subjects', () => ({ useSubjectsApi: () => api }))
+vi.mock('@/api/roadmaps', () => ({ useRoadmapsApi: () => roadmapApi }))
 
 const own = {
   id: 'one',
@@ -52,6 +54,7 @@ describe('Предметы', () => {
     expect(wrapper.text()).not.toContain('Изменить предмет')
     expect(wrapper.text()).not.toContain('Удалить предмет')
     expect(wrapper.find('.folder-edit').exists()).toBe(false)
+    expect(wrapper.find('.roadmap-add').exists()).toBe(false)
   })
 
   it('создаёт предмет и выбирает новую папку', async () => {
@@ -99,10 +102,7 @@ describe('Предметы', () => {
       .findAll('button')
       .find((button) => button.text() === 'Удалить предмет')!
       .trigger('click')
-    await wrapper
-      .findAll('button')
-      .find((button) => button.text() === 'Удалить')!
-      .trigger('click')
+    await wrapper.get('.delete-confirm .button.dark').trigger('click')
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('Сначала удали роадмапы')
     expect(wrapper.get('.subject-name').text()).toBe('Информатика')
@@ -112,8 +112,11 @@ describe('Предметы', () => {
     api.remove.mockResolvedValue(undefined)
     const wrapper = mount(SubjectsView)
     await flushPromises()
-    await wrapper.findAll('button').find((button) => button.text() === 'Удалить предмет')!.trigger('click')
-    await wrapper.findAll('button').find((button) => button.text() === 'Удалить')!.trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Удалить предмет')!
+      .trigger('click')
+    await wrapper.get('.delete-confirm .button.dark').trigger('click')
     await flushPromises()
     expect(api.remove).toHaveBeenCalledWith('one')
     expect(wrapper.get('.subject-name').text()).toBe('Математика')
@@ -130,5 +133,90 @@ describe('Предметы', () => {
       .find((button) => button.text() === 'Добавить предмет')!
       .trigger('click')
     expect(wrapper.get('form').text()).toContain('Новый предмет')
+  })
+
+  it('создаёт роадмап в выбранном предмете', async () => {
+    roadmapApi.create.mockResolvedValue({
+      id: 'r2',
+      subjectId: 'one',
+      title: 'Веб',
+      description: 'С нуля',
+    })
+    const wrapper = mount(SubjectsView)
+    await flushPromises()
+    await wrapper.get('.roadmap-add').trigger('click')
+    expect(wrapper.get('form').text()).toContain('Новый роадмап')
+    await wrapper.get('#roadmap-title').setValue(' Веб ')
+    await wrapper.get('#roadmap-description').setValue(' С нуля ')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(roadmapApi.create).toHaveBeenCalledWith('one', { title: 'Веб', description: 'С нуля' })
+    expect(wrapper.findAll('.roadmap-list strong').map((item) => item.text())).toEqual([
+      'Backend',
+      'Веб',
+    ])
+  })
+
+  it('показывает чужие роадмапы без действий изменения', async () => {
+    api.roadmaps.mockResolvedValue([{ id: 'public-r', subjectId: 'two', title: 'Алгебра' }])
+    const wrapper = mount(SubjectsView)
+    await flushPromises()
+    await wrapper.get('button[aria-label="Выбрать предмет Математика"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.roadmap-list strong').text()).toBe('Алгебра')
+    expect(wrapper.find('.roadmap-add').exists()).toBe(false)
+    expect(wrapper.find('.roadmap-actions').exists()).toBe(false)
+  })
+
+  it('закрывает форму роадмапа при выборе другого предмета', async () => {
+    const wrapper = mount(SubjectsView)
+    await flushPromises()
+    await wrapper.get('.roadmap-add').trigger('click')
+    expect(wrapper.get('form').text()).toContain('Новый роадмап')
+    await wrapper.get('button[aria-label="Выбрать предмет Математика"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(wrapper.get('.subject-name').text()).toBe('Математика')
+  })
+
+  it('меняет название и описание существующего роадмапа', async () => {
+    roadmapApi.update.mockResolvedValue({
+      id: 'r1',
+      subjectId: 'one',
+      title: 'Сервер',
+      description: 'Новое',
+    })
+    const wrapper = mount(SubjectsView)
+    await flushPromises()
+    await wrapper.get('button[aria-label="Изменить роадмап Backend"]').trigger('click')
+    await wrapper.get('#roadmap-title').setValue('Сервер')
+    await wrapper.get('#roadmap-description').setValue('Новое')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(roadmapApi.update).toHaveBeenCalledWith('r1', { title: 'Сервер', description: 'Новое' })
+    expect(wrapper.get('.roadmap-list strong').text()).toBe('Сервер')
+  })
+
+  it('удаляет роадмап после подтверждения', async () => {
+    roadmapApi.remove.mockResolvedValue(undefined)
+    const wrapper = mount(SubjectsView)
+    await flushPromises()
+    await wrapper.get('button[aria-label="Удалить роадмап Backend"]').trigger('click')
+    expect(wrapper.text()).toContain('Удалить роадмап?')
+    await wrapper.get('.roadmap-delete-confirm .button.dark').trigger('click')
+    await flushPromises()
+    expect(roadmapApi.remove).toHaveBeenCalledWith('r1')
+    expect(wrapper.text()).toContain('Роадмапов пока нет')
+  })
+
+  it('не удаляет роадмап с темами и объясняет причину', async () => {
+    roadmapApi.remove.mockRejectedValue(new ApiError(409, 'Conflict'))
+    const wrapper = mount(SubjectsView)
+    await flushPromises()
+    await wrapper.get('button[aria-label="Удалить роадмап Backend"]').trigger('click')
+    await wrapper.get('.roadmap-delete-confirm .button.dark').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Сначала удали темы')
+    expect(wrapper.get('.roadmap-list strong').text()).toBe('Backend')
   })
 })
