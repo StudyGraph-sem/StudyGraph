@@ -36,6 +36,8 @@ const loading = ref(true)
 const saving = ref(false)
 const error = ref('')
 const actionError = ref('')
+const sharedUrl = ref('')
+const shareNotice = ref('')
 const formMode = ref<'create' | 'edit' | null>(null)
 const confirmDelete = ref(false)
 const roadmapFormMode = ref<'create' | 'edit' | null>(null)
@@ -93,6 +95,8 @@ async function loadSubjects(preferredId?: string) {
 watch([selectedId, roadmapReloadKey], async ([id], _, onCleanup) => {
   roadmaps.value = []
   roadmapError.value = ''
+  sharedUrl.value = ''
+  shareNotice.value = ''
   actionError.value = ''
   confirmDelete.value = false
   formMode.value = null
@@ -237,6 +241,8 @@ async function save() {
   actionError.value = ''
   try {
     const saved = editingId ? await api.update(editingId, input) : await api.create(input)
+    sharedUrl.value = ''
+    shareNotice.value = ''
     if (editingId)
       subjects.value = subjects.value.map((subject) => (subject.id === saved.id ? saved : subject))
     else {
@@ -268,6 +274,31 @@ async function remove() {
 }
 function visibilityLabel(visibility: SubjectVisibility) {
   return { private: 'Только для меня', public: 'Открытый', unlisted: 'По ссылке' }[visibility]
+}
+async function showShareLink() {
+  const subject = selected.value
+  if (!subject?.canManage || subject.visibility !== 'unlisted' || saving.value) return
+  saving.value = true
+  actionError.value = ''
+  shareNotice.value = ''
+  try {
+    const response = await api.shareLink(subject.id)
+    const url = new URL(response.shareUrl)
+    if (url.pathname !== `/subjects/${subject.id}` || !url.hash.startsWith('#shareToken=')) throw new Error('Invalid link')
+    if (selectedId.value === subject.id) sharedUrl.value = `${window.location.origin}${url.pathname}${url.hash}`
+  } catch (cause) {
+    actionError.value = cause instanceof ApiError && cause.status === 409
+      ? 'Ссылка доступна для предмета с доступом по ссылке.'
+      : 'Не удалось получить ссылку. Попробуй ещё раз.'
+  } finally { saving.value = false }
+}
+async function copyShareLink() {
+  try {
+    await navigator.clipboard.writeText(sharedUrl.value)
+    shareNotice.value = 'Ссылка скопирована.'
+  } catch {
+    shareNotice.value = 'Не удалось скопировать ссылку. Скопируй её из поля.'
+  }
 }
 function countLabel(count: number, one: string, few: string, many: string) {
   const ending = count % 100
@@ -485,6 +516,8 @@ onMounted(() => loadSubjects())
             <span>Доступ</span><strong>{{ visibilityLabel(selected.visibility) }}</strong>
           </div>
           <div v-if="selected.canManage" class="panel-actions">
+            <button v-if="selected.visibility === 'unlisted'" class="button" type="button" :disabled="saving" @click="showShareLink">Получить ссылку</button>
+            <div v-if="sharedUrl && selected.visibility === 'unlisted'" class="share-block"><label for="share-url">Ссылка на предмет</label><input id="share-url" :value="sharedUrl" readonly @focus="($event.target as HTMLInputElement).select()" /><button class="button" type="button" @click="copyShareLink">Скопировать</button><p v-if="shareNotice" role="status">{{ shareNotice }}</p></div>
             <button class="button" type="button" :disabled="saving" @click="openEdit">
               Изменить предмет</button
             ><button
@@ -569,6 +602,7 @@ main:has(.subjects-page) {
 }
 </style>
 <style scoped>
+.share-block{display:grid;gap:8px;font-size:13px}.share-block input{width:100%;min-width:0;box-sizing:border-box;border:1px solid #d5d5d2;border-radius:8px;padding:10px;font:inherit}.share-block p{margin:0;color:#666}
 .subjects-page,
 .subjects-page * {
   box-sizing: border-box;

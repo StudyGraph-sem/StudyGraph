@@ -27,7 +27,7 @@ async function retry() {
   busy.value = true
   try {
     await auth.retrySession()
-    if (auth.authenticated) await router.replace('/profile')
+    if (auth.authenticated) await router.replace(safeRedirect(route.query.redirect))
   } finally {
     busy.value = false
   }
@@ -66,5 +66,5 @@ async function retry() {
     </fieldset>
     <p v-if="error" role="alert">{{ error }}</p>
   </form>
-  <p><RouterLink to="/register">Создать аккаунт</RouterLink></p>
+  <p><RouterLink :to="{ path: '/register', query: route.query.redirect ? { redirect: safeRedirect(route.query.redirect) } : {} }">Создать аккаунт</RouterLink></p>
 </template>

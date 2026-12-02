@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   roadmaps: vi.fn(),
+  shareLink: vi.fn(),
 }))
 const roadmapApi = vi.hoisted(() => ({ create: vi.fn(), update: vi.fn(), remove: vi.fn() }))
 vi.mock('@/api/subjects', () => ({ useSubjectsApi: () => api }))
@@ -38,6 +39,16 @@ beforeEach(() => {
 })
 
 describe('Предметы', () => {
+  it('показывает владельцу ссылку на предмет с доступом по ссылке', async () => {
+    api.list.mockResolvedValue([{ ...own, id: 'one', visibility: 'unlisted' }])
+    api.shareLink.mockResolvedValue({ shareUrl: 'http://localhost:5173/subjects/one#shareToken=abc' })
+    const wrapper = mount(SubjectsView)
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text() === 'Получить ссылку')!.trigger('click')
+    await flushPromises()
+    expect(api.shareLink).toHaveBeenCalledWith('one')
+    expect((wrapper.get('#share-url').element as HTMLInputElement).value).toContain('/subjects/one#shareToken=abc')
+  })
   it('показывает переход к графу роадмапа', async () => {
     const wrapper = mount(SubjectsView, {
       global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
