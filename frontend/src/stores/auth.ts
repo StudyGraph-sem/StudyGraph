@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import { authApi } from '@/api/auth'
 import { ApiError, request } from '@/api/http'
 import type { AuthResponse, LoginRequest, User } from '@/types/auth'
+import { clearShareTokens } from '@/features/graph/share'
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null)
@@ -72,6 +73,7 @@ export const useAuthStore = defineStore('auth', () => {
   async function logout() {
     if (refreshing) await refreshing.catch(() => {})
     await authApi.logout()
+    clearShareTokens()
     clear()
     sessionError.value = ''
   }

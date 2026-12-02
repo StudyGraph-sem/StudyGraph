@@ -60,7 +60,8 @@ async function load() {
   selectedLink.value = null
   mode.value = 'details'
   try {
-    const [loadedRoadmap, loadedGraph] = await Promise.all([api.roadmap(id), api.graph(id)])
+    const sharedSubjectId = typeof route.query?.subject === 'string' ? route.query.subject : ''
+    const [loadedRoadmap, loadedGraph] = await Promise.all([api.roadmap(id, sharedSubjectId), api.graph(id, sharedSubjectId)])
     const loadedSubject = await api.subject(loadedRoadmap.subjectId)
     if (version !== loadVersion) return
     roadmap.value = loadedRoadmap
@@ -76,7 +77,7 @@ watch(roadmapId, load, { immediate: true })
 onBeforeUnmount(() => { loadVersion++ })
 
 async function refreshGraph() {
-  graph.value = await api.graph(roadmapId.value)
+  graph.value = await api.graph(roadmapId.value, typeof route.query?.subject === 'string' ? route.query.subject : '')
 }
 async function perform<T>(action: () => Promise<T>, actionKind: 'topic' | 'topic-delete' | 'link' | 'status', after: (result: T) => void) {
   if (busy.value) return
@@ -213,7 +214,7 @@ function levelOf(topic: Topic) { return topic.level === null ? 'Уровень �
 
 <template>
   <div class="graph-page">
-    <div class="breadcrumbs"><RouterLink to="/subjects">Предметы</RouterLink><span>/</span><span v-if="subject">{{ subject.title }}</span><span v-if="subject">/</span><strong>{{ roadmap?.title ?? 'Роадмап' }}</strong></div>
+    <div class="breadcrumbs"><RouterLink to="/subjects">Предметы</RouterLink><span>/</span><RouterLink v-if="subject && route.query?.subject === subject.id" :to="`/subjects/${subject.id}`">{{ subject.title }}</RouterLink><span v-else-if="subject">{{ subject.title }}</span><span v-if="subject">/</span><strong>{{ roadmap?.title ?? 'Роадмап' }}</strong></div>
     <p v-if="loading" class="state" role="status">Загружаем роадмап…</p>
     <div v-else-if="loadError" class="state" role="alert"><p>{{ loadError }}</p><button class="button" type="button" @click="load">Попробовать снова</button></div>
     <template v-else-if="roadmap && graph">
