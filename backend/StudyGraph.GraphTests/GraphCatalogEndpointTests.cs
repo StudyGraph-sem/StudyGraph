@@ -35,6 +35,7 @@ public class GraphCatalogEndpointTests
         var created = await client.PostAsJsonAsync("/api/subjects", new SubjectInput("Backend", "private", "Course"));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var subject = (await created.Content.ReadFromJsonAsync<SubjectResponse>())!;
+        Assert.True(subject.CanManage);
         Assert.Equal(owner, repository.Subjects[subject.Id].OwnerUserId);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/subjects/{subject.Id}")).StatusCode);
 
@@ -74,6 +75,9 @@ public class GraphCatalogEndpointTests
 
         var listed = await guest.GetFromJsonAsync<SubjectResponse[]>("/api/subjects");
         Assert.Equal(publicSubject.Id, Assert.Single(listed!).Id);
+        Assert.False(listed![0].CanManage);
+        Assert.False((await visitor.GetFromJsonAsync<SubjectResponse>($"/api/subjects/{publicSubject.Id}"))!.CanManage);
+        Assert.True((await admin.GetFromJsonAsync<SubjectResponse>($"/api/subjects/{privateSubject.Id}"))!.CanManage);
         Assert.Contains("no-store", (await guest.GetAsync("/api/subjects")).Headers.CacheControl!.ToString());
         Assert.Equal(HttpStatusCode.Forbidden, (await guest.GetAsync($"/api/subjects/{privateSubject.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await visitor.GetAsync($"/api/subjects/{unlistedSubject.Id}")).StatusCode);

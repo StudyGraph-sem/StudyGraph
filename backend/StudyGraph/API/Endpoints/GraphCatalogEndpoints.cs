@@ -47,7 +47,7 @@ public static class GraphCatalogEndpoints
     {
         context.Response.Headers.CacheControl = "no-store";
         var subjects = await repository.ListSubjectsAsync(SubjectAccessPolicy.UserIds(context.User), SubjectAccessPolicy.IsAdmin(context.User), ct);
-        return Results.Ok(subjects.Select(ToResponse).ToArray());
+        return Results.Ok(subjects.Select(subject => ToResponse(subject, context.User)).ToArray());
     }
 
     private static async Task<IResult> CreateSubject(ClaimsPrincipal user, SubjectInput request, IGraphCatalogRepository repository, CancellationToken ct)
@@ -65,7 +65,7 @@ public static class GraphCatalogEndpoints
             ShareToken = visibility == SubjectVisibility.Unlisted ? Guid.NewGuid() : null
         };
         if (!await repository.AddSubjectAsync(subject, ct)) return Results.Unauthorized();
-        return Results.Created($"/api/subjects/{subject.Id}", ToResponse(subject));
+        return Results.Created($"/api/subjects/{subject.Id}", ToResponse(subject, user));
     }
 
     private static async Task<IResult> GetSubject(Guid subjectId, HttpContext context, [FromHeader(Name = ShareHeader)] string? shareToken, IGraphCatalogRepository repository, CancellationToken ct)
@@ -75,7 +75,7 @@ public static class GraphCatalogEndpoints
         var subject = await repository.FindSubjectAsync(subjectId, ct);
         if (subject is null) return Results.NotFound();
         if (!CanRead(subject, context.User, token)) return Results.Forbid();
-        return Results.Ok(ToResponse(subject));
+        return Results.Ok(ToResponse(subject, context.User));
     }
 
     private static async Task<IResult> UpdateSubject(Guid subjectId, ClaimsPrincipal user, SubjectInput request, IGraphCatalogRepository repository, CancellationToken ct)
@@ -99,7 +99,7 @@ public static class GraphCatalogEndpoints
         subject.Visibility = visibility;
         try { await repository.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return Results.NotFound(); }
-        return Results.Ok(ToResponse(subject));
+        return Results.Ok(ToResponse(subject, user));
     }
 
     private static async Task<IResult> DeleteSubject(Guid subjectId, ClaimsPrincipal user, IGraphCatalogRepository repository, CancellationToken ct)
@@ -216,14 +216,14 @@ public static class GraphCatalogEndpoints
         _ => throw new ArgumentOutOfRangeException(nameof(visibility))
     };
 
-    private static SubjectResponse ToResponse(Subject subject) => new(
+    private static SubjectResponse ToResponse(Subject subject, ClaimsPrincipal user) => new(
         subject.Id, subject.Title, subject.Visibility switch
         {
             SubjectVisibility.Private => "private",
             SubjectVisibility.Public => "public",
             SubjectVisibility.Unlisted => "unlisted",
             _ => throw new ArgumentOutOfRangeException(nameof(subject))
-        }, subject.Description);
+        }, subject.Description, SubjectAccessPolicy.CanManage(subject.OwnerUserId, user));
 
     private static RoadmapResponse ToResponse(Roadmap roadmap) =>
         new(roadmap.Id, roadmap.SubjectId, roadmap.Title, roadmap.Description);

@@ -3,9 +3,12 @@ import { useAuthStore } from '@/stores/auth'
 import LoginView from '@/views/LoginView.vue'
 import RegisterView from '@/views/RegisterView.vue'
 import ProfileView from '@/views/ProfileView.vue'
+import SubjectsView from '@/views/SubjectsView.vue'
 
 export function safeRedirect(value: unknown): string {
-  return typeof value === 'string' && value === '/profile' ? value : '/profile'
+  return typeof value === 'string' && (value === '/profile' || value === '/subjects')
+    ? value
+    : '/profile'
 }
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -14,6 +17,7 @@ const router = createRouter({
     { path: '/login', component: LoginView, meta: { guestOnly: true } },
     { path: '/register', component: RegisterView, meta: { guestOnly: true } },
     { path: '/profile', component: ProfileView, meta: { requiresAuth: true } },
+    { path: '/subjects', component: SubjectsView, meta: { requiresAuth: true } },
     { path: '/:pathMatch(.*)*', redirect: '/profile' },
   ],
 })
