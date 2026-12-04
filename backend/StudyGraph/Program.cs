@@ -165,6 +165,7 @@ app.MapStudyTaskEndpoints();
 app.MapReportEndpoints();
 app.MapGraphCatalogEndpoints();
 app.MapGraphTopicEndpoints();
+app.MapNoteEndpoints();
 
 app.MapGet("/api/health", () =>
     {
