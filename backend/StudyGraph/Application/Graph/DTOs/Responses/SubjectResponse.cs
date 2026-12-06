@@ -4,5 +4,6 @@ public sealed record SubjectResponse(
     Guid Id,
     string Title,
     string Visibility,
-    string? Description = null
+    string? Description = null,
+    bool CanManage = false
 );

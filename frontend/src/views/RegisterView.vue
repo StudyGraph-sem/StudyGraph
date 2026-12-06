@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { authApi } from '@/api/auth'
+import { safeRedirect } from '@/router'
 const router = useRouter()
+const route = useRoute()
 const email = ref('')
 const displayName = ref('')
 const password = ref('')
@@ -28,7 +30,7 @@ async function submit() {
     })
     password.value = ''
     confirmation.value = ''
-    await router.replace({ path: '/login', query: { registered: '1' } })
+    await router.replace({ path: '/login', query: { registered: '1', ...(route.query.redirect ? { redirect: safeRedirect(route.query.redirect) } : {}) } })
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : 'Не удалось зарегистрироваться.'
   } finally {

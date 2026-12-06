@@ -1,6 +1,6 @@
 namespace StudyGraph.Domain.Entities;
 
-public class Note
+public sealed class Note
 {
     public Guid Id { get; set; }
     public Guid TopicId { get; set; }

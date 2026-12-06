@@ -120,6 +120,20 @@ describe('Session', () => {
 })
 
 describe('Protected routes', () => {
+  it('сохраняет доступ к предмету при переходе через вход, не помещая ключ в адрес входа', async () => {
+    const { default: router, safeRedirect } = await import('@/router')
+    const id = '22222222-2222-4222-8222-222222222222'
+    const token = '33333333-3333-4333-8333-333333333333'
+    const auth = useAuthStore()
+    auth.initialized = true
+    await router.push(`/subjects/${id}#shareToken=${token}`)
+    expect(router.currentRoute.value.path).toBe('/login')
+    expect(router.currentRoute.value.fullPath).not.toContain(token)
+    expect(router.currentRoute.value.query.redirect).toBe(`/subjects/${id}`)
+    expect(sessionStorage.getItem(`studygraph-share:${id}`)).toBe(token)
+    expect(safeRedirect(router.currentRoute.value.query.redirect)).toBe(`/subjects/${id}`)
+    expect(safeRedirect('//example.com')).toBe('/profile')
+  })
   it('redirects a guest away from the profile', async () => {
     const { default: router } = await import('@/router')
     const auth = useAuthStore()
