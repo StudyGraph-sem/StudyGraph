@@ -1,4 +1,6 @@
 using StudyGraph.Infrastructure.Messaging;
+using StudyGraph.Infrastructure.MongoDB;
+using MongoDB.Driver;
 using System.Text.Json.Serialization;
 using StudyGraph.Application.Validators;
 using System.Threading.RateLimiting;
@@ -131,6 +133,20 @@ builder.Services.AddScoped<IStatisticsService, StatisticsService>();
 builder.Services.AddScoped<IReportService, ReportService>();
 builder.Services.AddSingleton<IPdfReportService, PdfReportService>();
 var rabbitMq = builder.Configuration.GetSection("RabbitMq").Get<RabbitMqOptions>() ?? new();
+var mongoDb = builder.Configuration.GetSection("MongoDb").Get<MongoDbOptions>() ?? new();
+builder.Services.AddSingleton(mongoDb);
+builder.Services.AddSingleton<IMongoClient>(_ =>
+{
+    mongoDb.Validate();
+    var settings = MongoClientSettings.FromConnectionString(mongoDb.ConnectionString);
+    settings.ServerSelectionTimeout = TimeSpan.FromSeconds(3);
+    settings.ConnectTimeout = TimeSpan.FromSeconds(3);
+    settings.SocketTimeout = TimeSpan.FromSeconds(5);
+    return new MongoClient(settings);
+});
+builder.Services.AddSingleton<IMongoDatabase>(services =>
+    services.GetRequiredService<IMongoClient>().GetDatabase(mongoDb.DatabaseName));
+builder.Services.AddSingleton<IProgressHistoryRepository, ProgressHistoryRepository>();
 builder.Services.AddSingleton(rabbitMq);
 builder.Services.AddScoped<ITopicCompletionOutbox, TopicCompletionOutbox>();
 builder.Services.AddScoped<ITopicCompletedHandler, TopicCompletedHandler>();
@@ -138,6 +154,7 @@ builder.Services.AddScoped<ITopicCompletedProcessor, TopicCompletedProcessor>();
 if (rabbitMq.Enabled)
 {
     rabbitMq.Validate();
+    mongoDb.Validate();
     builder.Services.AddSingleton<RabbitMqClient>();
     builder.Services.AddSingleton<ITopicCompletedPublisher>(services => services.GetRequiredService<RabbitMqClient>());
     builder.Services.AddScoped<OutboxDispatcher>();
@@ -163,6 +180,7 @@ app.UseAuthorization();
 app.MapAuthEndpoints();
 app.MapStudyTaskEndpoints();
 app.MapReportEndpoints();
+app.MapProgressHistoryEndpoints();
 app.MapGraphCatalogEndpoints();
 app.MapGraphTopicEndpoints();
 
