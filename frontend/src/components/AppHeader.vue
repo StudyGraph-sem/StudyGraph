@@ -1,0 +1,24 @@
+<script setup lang="ts">
+import { useAuthStore } from '@/stores/auth'
+const auth = useAuthStore()
+</script>
+
+<template>
+  <header class="app-header">
+    <RouterLink class="brand" to="/">StudyGraph</RouterLink>
+    <nav aria-label="Основная навигация">
+      <template v-if="auth.authenticated">
+        <RouterLink to="/subjects">Предметы</RouterLink>
+        <RouterLink to="/dashboard">Обзор</RouterLink>
+        <RouterLink to="/tasks">Задачи</RouterLink>
+        <RouterLink to="/reports">Отчёт</RouterLink>
+        <RouterLink to="/history">История</RouterLink>
+        <RouterLink to="/profile">Профиль</RouterLink>
+      </template>
+      <template v-else>
+        <RouterLink to="/login">Вход</RouterLink>
+        <RouterLink to="/register">Регистрация</RouterLink>
+      </template>
+    </nav>
+  </header>
+</template>

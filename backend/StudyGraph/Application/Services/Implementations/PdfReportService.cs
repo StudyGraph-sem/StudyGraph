@@ -47,6 +47,8 @@ public sealed class PdfReportService : IPdfReportService
             ? $"Завершено тем: {learning.CompletedTopics}; незавершённых: {learning.IncompleteTopics}; всего: {learning.TotalTopics}."
             : learning.UnavailableReason ?? "Данные тем недоступны.");
         var statistics = report.Statistics.Tasks;
+        foreach (var scope in (learning.Subjects ?? []).Concat(learning.Roadmaps ?? []))
+            section.AddParagraph($"{WrapLongWords(scope.Title)}: {scope.Percentage.ToString("0.##", CultureInfo.GetCultureInfo("ru-RU"))}% ({scope.CompletedTopics}/{scope.TotalTopics} тем)");
         section.AddParagraph("Учебные задачи").Format.Font.Bold = true;
         section.AddParagraph($"Всего: {statistics.TotalTasks}; завершено: {statistics.CompletedTasks}; незавершено: {statistics.IncompleteTasks}; просрочено: {statistics.OverdueTasks}.");
         if (report.Tasks.Count == 0) section.AddParagraph("Учебных задач пока нет.");

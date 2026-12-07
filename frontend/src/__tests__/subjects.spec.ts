@@ -4,14 +4,14 @@ import { ApiError } from '@/api/http'
 import SubjectsView from '@/views/SubjectsView.vue'
 
 const api = vi.hoisted(() => ({
-  list: vi.fn(),
-  create: vi.fn(),
-  update: vi.fn(),
-  remove: vi.fn(),
-  roadmaps: vi.fn(),
-  shareLink: vi.fn(),
+  list: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+  create: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+  update: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+  remove: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+  roadmaps: vi.fn<(id: string) => Promise<unknown>>(),
+  shareLink: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
 }))
-const roadmapApi = vi.hoisted(() => ({ create: vi.fn(), update: vi.fn(), remove: vi.fn() }))
+const roadmapApi = vi.hoisted(() => ({ create: vi.fn<(...args: unknown[]) => Promise<unknown>>(), update: vi.fn<(...args: unknown[]) => Promise<unknown>>(), remove: vi.fn<(...args: unknown[]) => Promise<unknown>>() }))
 vi.mock('@/api/subjects', () => ({ useSubjectsApi: () => api }))
 vi.mock('@/api/roadmaps', () => ({ useRoadmapsApi: () => roadmapApi }))
 

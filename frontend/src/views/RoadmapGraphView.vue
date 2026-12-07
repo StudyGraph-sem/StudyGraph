@@ -6,7 +6,7 @@ import { useGraphApi } from '@/api/graph'
 import GraphCanvas from '@/features/graph/GraphCanvas.vue'
 import type { Point } from '@/features/graph/layout'
 import { levelColor } from '@/features/graph/colors'
-import type { RoadmapGraph, StudyStatus, Topic, TopicInput, TopicLink } from '@/types/graph'
+import type { RoadmapGraph, StudyStatus, Topic, TopicInput } from '@/types/graph'
 import type { RoadmapSummary, Subject } from '@/types/subjects'
 
 const route = useRoute()
@@ -267,11 +267,6 @@ function levelOf(topic: Topic) { return topic.level === null ? 'Уровень �
 </template>
 
 <style>
-body:has(.graph-page){margin:0;background:#f7f7f6;color:#202020;font-family:'Trebuchet MS',Arial,sans-serif}
-body:has(.graph-page)>#app>header{height:74px;box-sizing:border-box;padding:0 5%;display:flex;align-items:center;gap:55px;background:#fff;border-bottom:1px solid #e8e8e7}
-body:has(.graph-page)>#app>header>strong{font-size:20px;letter-spacing:-.8px}
-body:has(.graph-page)>#app>header nav{display:flex;gap:30px;margin:0}
-body:has(.graph-page)>#app>header nav a{text-decoration:none;color:#777;font-size:14px}
 main:has(.graph-page){max-width:none}
 @media(min-width:1001px) and (min-height:600px){body:has(.graph-page){overflow:hidden}main:has(.graph-page){height:calc(100vh - 74px);height:calc(100dvh - 74px);overflow:hidden}}
 </style>

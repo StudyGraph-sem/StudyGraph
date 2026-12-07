@@ -4,8 +4,8 @@ import { ApiError } from '@/api/http'
 import RoadmapGraphView from '@/views/RoadmapGraphView.vue'
 import type { RoadmapGraph, Topic } from '@/types/graph'
 
-const api = vi.hoisted(() => ({ roadmap: vi.fn(), subject: vi.fn(), graph: vi.fn(), copy: vi.fn(), createTopic: vi.fn(), updateTopic: vi.fn(), deleteTopic: vi.fn(), updateStatus: vi.fn(), createLink: vi.fn(), deleteLink: vi.fn() }))
-const resetPosition = vi.hoisted(() => vi.fn())
+const api = vi.hoisted(() => ({ roadmap: vi.fn<(...args: unknown[]) => Promise<unknown>>(), subject: vi.fn<(...args: unknown[]) => Promise<unknown>>(), graph: vi.fn<(...args: unknown[]) => Promise<unknown>>(), copy: vi.fn<(...args: unknown[]) => Promise<unknown>>(), createTopic: vi.fn<(...args: unknown[]) => Promise<unknown>>(), updateTopic: vi.fn<(...args: unknown[]) => Promise<unknown>>(), deleteTopic: vi.fn<(...args: unknown[]) => Promise<unknown>>(), updateStatus: vi.fn<(...args: unknown[]) => Promise<unknown>>(), createLink: vi.fn<(...args: unknown[]) => Promise<unknown>>(), deleteLink: vi.fn<(...args: unknown[]) => Promise<unknown>>() }))
+const resetPosition = vi.hoisted(() => vi.fn<() => void>())
 vi.mock('@/api/graph', () => ({ useGraphApi: () => api }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ params: { roadmapId: 'roadmap' } }) }))
 vi.mock('@/features/graph/GraphCanvas.vue', () => ({
@@ -126,8 +126,7 @@ describe('Редактор графа', () => {
     expect(wrapper.text()).toContain('заметки не копируются')
     await wrapper.findAll('button').find((button) => button.text() === 'Скопировать себе')!.trigger('click')
     await flushPromises()
-    expect(api.copy).toHaveBeenCalledOnce()
-    expect(api.copy).toHaveBeenCalledWith('roadmap', 'subject')
+    expect(api.copy).toHaveBeenCalledExactlyOnceWith('roadmap', 'subject')
     expect(wrapper.get('[role="status"]').text()).toContain('Копия создана')
     expect(wrapper.get('a[href="/roadmaps/own-roadmap"]').text()).toBe('Открыть копию')
     expect(wrapper.findAll('button').some((button) => button.text() === 'Скопировать себе')).toBe(false)
