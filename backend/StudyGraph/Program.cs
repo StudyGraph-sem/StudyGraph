@@ -10,6 +10,7 @@ using Scalar.AspNetCore;
 using Microsoft.EntityFrameworkCore;
 using StudyGraph.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
+using Minio;
 using StudyGraph.API.Endpoints;
 using StudyGraph.Application.Repositories.Interfaces;
 using StudyGraph.Application.Services.Interfaces;
@@ -19,6 +20,7 @@ using StudyGraph.Infrastructure.Persistence.Repositories.Implementations;
 using StudyGraph.Application.Graph.Repositories.Interfaces;
 using StudyGraph.Application.Graph.Services.Interfaces;
 using StudyGraph.Application.Graph.Services.Implementations;
+using StudyGraph.Infrastructure.Storage;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -132,6 +134,18 @@ builder.Services.AddScoped<IReportService, ReportService>();
 builder.Services.AddSingleton<IPdfReportService, PdfReportService>();
 var rabbitMq = builder.Configuration.GetSection("RabbitMq").Get<RabbitMqOptions>() ?? new();
 builder.Services.AddSingleton(rabbitMq);
+builder.Services.Configure<MinioOptions>(builder.Configuration.GetSection("Minio"));
+var minio = builder.Configuration.GetSection("Minio").Get<MinioOptions>()
+        ?? throw new InvalidOperationException("MinIO configuration is missing");
+builder.Services.AddSingleton<IMinioClient>(sp =>
+{
+    var minioClient = new MinioClient()
+        .WithEndpoint(minio.Endpoint)
+        .WithCredentials(minio.AccessKey, minio.SecretKey);
+    if (minio.UseSSL)
+        minioClient = minioClient.WithSSL();
+    return minioClient.Build();
+});
 builder.Services.AddScoped<ITopicCompletionOutbox, TopicCompletionOutbox>();
 builder.Services.AddScoped<ITopicCompletedHandler, TopicCompletedHandler>();
 builder.Services.AddScoped<ITopicCompletedProcessor, TopicCompletedProcessor>();
