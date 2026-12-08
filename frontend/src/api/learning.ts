@@ -1,15 +1,18 @@
 import { useAuthStore } from '@/stores/auth'
-import type { Page, ProgressHistoryEvent, ProgressReport, Statistics } from '@/types/planning'
+import type { ProgressHistoryPage, ProgressReport, Statistics } from '@/types/planning'
 
 export function useLearningApi() {
   const auth = useAuthStore()
+  const scopeQuery = (roadmapId?: string) =>
+    roadmapId ? `?roadmapId=${encodeURIComponent(roadmapId)}` : ''
   return {
-    statistics: () => auth.authorizedRequest<Statistics>('/statistics'),
-    report: () => auth.authorizedRequest<ProgressReport>('/reports/progress'),
-    pdf: () => auth.authorizedRequest<Blob>('/reports/progress/pdf', {}, 'blob'),
+    statistics: (roadmapId?: string) =>
+      auth.authorizedRequest<Statistics>(`/statistics${scopeQuery(roadmapId)}`),
+    report: (roadmapId?: string) =>
+      auth.authorizedRequest<ProgressReport>(`/reports/progress${scopeQuery(roadmapId)}`),
+    pdf: (roadmapId?: string) =>
+      auth.authorizedRequest<Blob>(`/reports/progress/pdf${scopeQuery(roadmapId)}`, {}, 'blob'),
     history: (page = 1) =>
-      auth.authorizedRequest<Page<ProgressHistoryEvent>>(
-        `/progress/history?page=${page}&pageSize=20`,
-      ),
+      auth.authorizedRequest<ProgressHistoryPage>(`/progress/history?page=${page}&pageSize=20`),
   }
 }

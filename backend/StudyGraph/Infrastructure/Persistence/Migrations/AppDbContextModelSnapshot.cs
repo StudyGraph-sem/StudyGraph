@@ -24,6 +24,39 @@ namespace StudyGraph.Infrastructure.Persistence.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "subject_visibility", new[] { "private", "public", "unlisted" });
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("StudyGraph.Domain.Entities.DeadlineNotification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("DueAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ReadAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TaskId");
+
+                    b.HasIndex("UserId", "CreatedAt");
+
+                    b.HasIndex("UserId", "TaskId", "DueAt")
+                        .IsUnique();
+
+                    b.ToTable("deadline_notifications", (string)null);
+                });
+
             modelBuilder.Entity("StudyGraph.Domain.Entities.FileAsset", b =>
                 {
                     b.Property<Guid>("Id")
@@ -455,6 +488,34 @@ namespace StudyGraph.Infrastructure.Persistence.Migrations
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("StudyGraph.Domain.Entities.UserNotificationSettings", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("DeadlineRemindersEnabled")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("user_notification_settings", (string)null);
+                });
+
+            modelBuilder.Entity("StudyGraph.Domain.Entities.DeadlineNotification", b =>
+                {
+                    b.HasOne("StudyGraph.Domain.Entities.StudyTask", null)
+                        .WithMany()
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("StudyGraph.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("StudyGraph.Domain.Entities.Graph.Roadmap", b =>
                 {
                     b.HasOne("StudyGraph.Domain.Entities.Graph.Subject", null)
@@ -541,6 +602,15 @@ namespace StudyGraph.Infrastructure.Persistence.Migrations
                     b.HasOne("StudyGraph.Domain.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("StudyGraph.Domain.Entities.UserNotificationSettings", b =>
+                {
+                    b.HasOne("StudyGraph.Domain.Entities.User", null)
+                        .WithOne()
+                        .HasForeignKey("StudyGraph.Domain.Entities.UserNotificationSettings", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

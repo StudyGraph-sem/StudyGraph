@@ -23,6 +23,7 @@ using StudyGraph.Application.Graph.Repositories.Interfaces;
 using StudyGraph.Application.Graph.Services.Interfaces;
 using StudyGraph.Application.Graph.Services.Implementations;
 using StudyGraph.Infrastructure.Storage;
+using StudyGraph.Infrastructure.Notifications;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -114,12 +115,20 @@ builder.Services.AddRateLimiter(options =>
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
-builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
+    options.SerializerOptions.NumberHandling = JsonNumberHandling.Strict;
+});
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<StudyTaskValidator>();
 builder.Services.AddScoped<IStudyTaskRepository, StudyTaskRepository>();
 builder.Services.AddScoped<IStudyTaskService, StudyTaskService>();
 builder.Services.AddScoped<IProgressService, ProgressService>();
+builder.Services.AddScoped<INotificationRepository, NotificationRepository>();
+builder.Services.AddScoped<INotificationService, NotificationService>();
+if (builder.Configuration.GetValue("Notifications:WorkerEnabled", true))
+    builder.Services.AddHostedService<DeadlineReminderWorker>();
 
 builder.Services.AddScoped<INoteRepository, NoteRepository>();
 builder.Services.AddScoped<INoteService, NoteService>();
@@ -193,6 +202,7 @@ app.UseAuthorization();
 
 app.MapAuthEndpoints();
 app.MapStudyTaskEndpoints();
+app.MapNotificationEndpoints();
 app.MapReportEndpoints();
 app.MapProgressHistoryEndpoints();
 app.MapGraphCatalogEndpoints();

@@ -135,7 +135,7 @@ describe('Progress and task forms', () => {
         },
       },
     })
-    expect(zero.find('progress').attributes('value')).toBe('0')
+    expect(zero.get('[role="img"]').attributes('aria-label')).toBe('Взвешенный прогресс: 0%')
   })
   it('submits local deadlines as UTC and can clear nullable fields', async () => {
     const wrapper = mount(StudyTaskForm, { props: { task, busy: false } })

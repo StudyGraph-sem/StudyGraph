@@ -37,7 +37,7 @@ public sealed class PdfReportService : IPdfReportService
         heading.Format.SpaceAfter = Unit.FromPoint(14);
         section.AddParagraph($"Пользователь: {WrapLongWords(report.User.DisplayName)}");
         section.AddParagraph($"Сформирован: {FormatDate(report.Statistics.GeneratedAt)}");
-        section.AddParagraph($"Предмет / роадмап: {report.ScopeTitle ?? "данные недоступны"}");
+        section.AddParagraph($"Предмет / роадмап: {WrapLongWords(report.ScopeTitle ?? "данные недоступны")}");
         var learning = report.Statistics.Learning;
         section.AddParagraph("Прогресс обучения").Format.Font.Bold = true;
         section.AddParagraph(learning.Percentage is decimal percentage
@@ -50,6 +50,7 @@ public sealed class PdfReportService : IPdfReportService
         foreach (var scope in (learning.Subjects ?? []).Concat(learning.Roadmaps ?? []))
             section.AddParagraph($"{WrapLongWords(scope.Title)}: {scope.Percentage.ToString("0.##", CultureInfo.GetCultureInfo("ru-RU"))}% ({scope.CompletedTopics}/{scope.TotalTopics} тем)");
         section.AddParagraph("Учебные задачи").Format.Font.Bold = true;
+        section.AddParagraph(report.TaskScopeDescription);
         section.AddParagraph($"Всего: {statistics.TotalTasks}; завершено: {statistics.CompletedTasks}; незавершено: {statistics.IncompleteTasks}; просрочено: {statistics.OverdueTasks}.");
         if (report.Tasks.Count == 0) section.AddParagraph("Учебных задач пока нет.");
         else

@@ -101,6 +101,95 @@ public sealed class ReportingTests : IAsyncLifetime
         var task = (await response.Content.ReadFromJsonAsync<StudyTaskResponse>(json))!;
         Assert.Equal(HttpStatusCode.OK, (await client.PatchAsJsonAsync($"/api/tasks/{task.Id}/status", new { status = "Completed" })).StatusCode);
     }
+
+    private async Task<Guid> PostIdAsync(string path, object request)
+    {
+        var response = await client.PostAsJsonAsync(path, request);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return document.RootElement.GetProperty("id").GetGuid();
+    }
+
+    private async Task<Guid> AddRoadmapAsync(string title, string visibility = "private")
+    {
+        var subjectId = await PostIdAsync("/api/subjects", new { title = "Предмет " + title, visibility });
+        return await PostIdAsync($"/api/subjects/{subjectId}/roadmaps", new { title });
+    }
+
+    private async Task AddTopicAsync(Guid roadmapId, decimal weight, bool completed)
+    {
+        var topicId = await PostIdAsync($"/api/roadmaps/{roadmapId}/topics", new { title = "Учебная тема", importanceWeight = weight });
+        if (completed)
+            Assert.Equal(HttpStatusCode.OK, (await client.PatchAsJsonAsync($"/api/topics/{topicId}/status", new { studyStatus = "completed" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task RoadmapReportUsesOnlySelectedTopicsAndLabelsAccountTasks()
+    {
+        var roadmapId = await AddRoadmapAsync("Алгебра");
+        await AddTopicAsync(roadmapId, 1, true);
+        await AddTopicAsync(roadmapId, 3, false);
+        var otherId = await AddRoadmapAsync("Геометрия");
+        await AddTopicAsync(otherId, 2, true);
+        await AddTask("Общая личная задача", clock.UtcNow.AddDays(1));
+
+        var all = (await client.GetFromJsonAsync<StatisticsResponse>("/api/statistics", json))!;
+        Assert.Equal(50m, all.Learning.Percentage);
+        var report = (await client.GetFromJsonAsync<ProgressReportResponse>($"/api/reports/progress?roadmapId={roadmapId}", json))!;
+        Assert.Equal(roadmapId, report.RoadmapId);
+        Assert.Equal("Предмет Алгебра / Алгебра", report.ScopeTitle);
+        Assert.Equal(25m, report.Statistics.Learning.Percentage);
+        Assert.Equal(2, report.Statistics.Learning.TotalTopics);
+        Assert.Equal(1, report.Statistics.Learning.CompletedTopics);
+        Assert.Equal(1, report.Statistics.Learning.IncompleteTopics);
+        Assert.Equal(roadmapId, Assert.Single(report.Statistics.Learning.Roadmaps!).Id);
+        Assert.Equal(25m, Assert.Single(report.Statistics.Learning.Subjects!).Percentage);
+        Assert.Equal("Общая личная задача", Assert.Single(report.Tasks).Title);
+        Assert.Contains("Задачи пока не привязаны к роадмапам", report.TaskScopeDescription);
+        var statistics = (await client.GetFromJsonAsync<StatisticsResponse>($"/api/statistics?roadmapId={roadmapId}", json))!;
+        Assert.Equal(report.Statistics.Learning.Percentage, statistics.Learning.Percentage);
+        var pdf = await client.GetAsync($"/api/reports/progress/pdf?roadmapId={roadmapId}");
+        Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
+        Assert.Contains($"studygraph-roadmap-{roadmapId:N}", pdf.Content.Headers.ContentDisposition?.FileName);
+        Assert.Equal("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
+        Assert.StartsWith("%PDF-", Encoding.ASCII.GetString(await pdf.Content.ReadAsByteArrayAsync()));
+    }
+
+    [Fact]
+    public async Task EmptySelectedRoadmapHasActualZeroProgress()
+    {
+        var roadmapId = await AddRoadmapAsync("Пустой роадмап");
+        var report = (await client.GetFromJsonAsync<ProgressReportResponse>($"/api/reports/progress?roadmapId={roadmapId}", json))!;
+        Assert.True(report.Statistics.Learning.IsAvailable);
+        Assert.Equal(0m, report.Statistics.Learning.Percentage);
+        Assert.Equal(0, report.Statistics.Learning.TotalTopics);
+        Assert.Equal(0, report.Statistics.Learning.CompletedTopics);
+        Assert.Single(report.Statistics.Learning.Roadmaps!);
+    }
+
+    [Theory]
+    [InlineData("/api/statistics")]
+    [InlineData("/api/reports/progress")]
+    [InlineData("/api/reports/progress/pdf")]
+    public async Task ForeignAndUnknownRoadmapsAreIndistinguishableEvenForAdmin(string path)
+    {
+        var roadmapId = await AddRoadmapAsync("Публичный роадмап владельца", "public");
+        var otherId = Guid.NewGuid();
+        await using (var context = Context())
+        {
+            context.Users.Add(new User { Id = otherId, Email = "admin-" + email, DisplayName = "Admin", PasswordHash = "unused", Role = "Admin", CreatedAt = clock.UtcNow.UtcDateTime });
+            await context.SaveChangesAsync();
+        }
+        SignIn(otherId, "Admin");
+        var foreign = await client.GetAsync($"{path}?roadmapId={roadmapId}&userId={ownerId}");
+        var missing = await client.GetAsync($"{path}?roadmapId={Guid.NewGuid()}");
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        Assert.Equal(missing.StatusCode, foreign.StatusCode);
+        Assert.Equal(await missing.Content.ReadAsStringAsync(), await foreign.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync($"{path}?roadmapId=invalid")).StatusCode);
+        client.DefaultRequestHeaders.Authorization = null;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync($"{path}?roadmapId={roadmapId}")).StatusCode);
+    }
     [Fact]
     public async Task StatisticsUseRealTasksAndExposeMissingGraphData()
     {

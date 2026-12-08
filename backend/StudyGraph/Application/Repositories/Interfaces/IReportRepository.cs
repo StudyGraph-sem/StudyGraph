@@ -5,5 +5,5 @@ namespace StudyGraph.Application.Repositories.Interfaces;
 
 public interface IReportRepository
 {
-    Task<(ReportUserResponse User, IReadOnlyList<StudyTask> Tasks, IReadOnlyList<LearningRoadmapSnapshot> Learning)?> ReadAsync(Guid userId, CancellationToken cancellationToken);
+    Task<(ReportUserResponse User, IReadOnlyList<StudyTask> Tasks, IReadOnlyList<LearningRoadmapSnapshot> Learning)?> ReadAsync(Guid userId, CancellationToken cancellationToken, Guid? roadmapId = null);
 }

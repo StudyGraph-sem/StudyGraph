@@ -3,5 +3,5 @@ namespace StudyGraph.Application.Services.Interfaces;
 
 public interface IReportService
 {
-    Task<ProgressReportResponse?> GetAsync(Guid userId, CancellationToken cancellationToken);
+    Task<ProgressReportResponse?> GetAsync(Guid userId, CancellationToken cancellationToken, Guid? roadmapId = null);
 }

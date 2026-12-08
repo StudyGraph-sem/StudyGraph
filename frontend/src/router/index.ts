@@ -8,7 +8,18 @@ import { rememberShareToken } from '@/features/graph/share'
 
 export function safeRedirect(value: unknown): string {
   return typeof value === 'string' &&
-    (['/dashboard', '/tasks', '/reports', '/history', '/profile', '/subjects'].includes(value) ||
+    ([
+      '/dashboard',
+      '/tasks',
+      '/reports',
+      '/history',
+      '/notifications',
+      '/profile',
+      '/subjects',
+    ].includes(value) ||
+      /^\/reports\?roadmapId=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        value,
+      ) ||
       /^\/(?:roadmaps|subjects)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
         value,
       ) ||
@@ -45,6 +56,11 @@ const router = createRouter({
     { path: '/login', component: LoginView, meta: { guestOnly: true } },
     { path: '/register', component: RegisterView, meta: { guestOnly: true } },
     { path: '/profile', component: ProfileView, meta: { requiresAuth: true } },
+    {
+      path: '/notifications',
+      component: () => import('@/views/NotificationsView.vue'),
+      meta: { requiresAuth: true },
+    },
     { path: '/subjects', component: SubjectsView, meta: { requiresAuth: true } },
     {
       path: '/subjects/:subjectId',
