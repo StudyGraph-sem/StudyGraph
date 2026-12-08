@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useAuthStore } from '@/stores/auth'
+import NotificationBell from './NotificationBell.vue'
 const auth = useAuthStore()
 </script>
 
@@ -13,6 +14,7 @@ const auth = useAuthStore()
         <RouterLink to="/tasks">Задачи</RouterLink>
         <RouterLink to="/reports">Отчёт</RouterLink>
         <RouterLink to="/history">История</RouterLink>
+        <NotificationBell />
         <RouterLink to="/profile">Профиль</RouterLink>
       </template>
       <template v-else>

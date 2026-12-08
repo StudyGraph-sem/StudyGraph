@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { LearningStatistics } from '@/types/planning'
+import ProgressRing from './ProgressRing.vue'
 defineProps<{ learning: LearningStatistics }>()
 </script>
 
@@ -7,10 +8,7 @@ defineProps<{ learning: LearningStatistics }>()
   <section class="card">
     <h2>Прогресс обучения</h2>
     <template v-if="learning.isAvailable && learning.percentage !== null">
-      <p class="large-number">
-        {{ learning.percentage.toLocaleString('ru-RU', { maximumFractionDigits: 1 }) }}%
-      </p>
-      <progress aria-label="Общий взвешенный прогресс" :value="learning.percentage" max="100" />
+      <ProgressRing :percentage="learning.percentage" />
       <p class="muted">
         Завершено {{ learning.completedTopics }} из {{ learning.totalTopics }} тем. Осталось
         {{ learning.incompleteTopics }}.
@@ -28,7 +26,12 @@ defineProps<{ learning: LearningStatistics }>()
           <p v-if="!group.items?.length" class="muted">Пока нет данных.</p>
           <div v-for="scope in group.items" :key="scope.id" class="progress-row">
             <div class="row-between">
-              <span>{{ scope.title }}</span
+              <span
+                ><RouterLink
+                  v-if="group.title === 'По роадмапам'"
+                  :to="{ path: '/reports', query: { roadmapId: scope.id } }"
+                  >{{ scope.title }}</RouterLink
+                ><template v-else>{{ scope.title }}</template></span
               ><strong
                 >{{
                   scope.percentage.toLocaleString('ru-RU', { maximumFractionDigits: 1 })

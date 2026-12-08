@@ -9,9 +9,9 @@ namespace StudyGraph.Application.Services.Implementations;
 
 public sealed class StatisticsService(IReportRepository repository, TimeProvider clock, IProgressService progressService) : IStatisticsService
 {
-    public async Task<StatisticsResponse?> GetAsync(Guid userId, CancellationToken cancellationToken)
+    public async Task<StatisticsResponse?> GetAsync(Guid userId, CancellationToken cancellationToken, Guid? roadmapId = null)
     {
-        var source = await repository.ReadAsync(userId, cancellationToken);
+        var source = await repository.ReadAsync(userId, cancellationToken, roadmapId);
         if (source is null) return null;
         var now = clock.GetUtcNow().UtcDateTime;
         var tasks = source.Value.Tasks.Select(task => StudyTaskMapping.ToResponse(task, now)).ToArray();

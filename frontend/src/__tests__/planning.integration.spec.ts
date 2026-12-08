@@ -12,6 +12,9 @@ import TasksView from '@/views/TasksView.vue'
 import DashboardView from '@/views/DashboardView.vue'
 import ReportsView from '@/views/ReportsView.vue'
 import HistoryView from '@/views/HistoryView.vue'
+import NotificationsView from '@/views/NotificationsView.vue'
+import NotificationSettings from '@/components/NotificationSettings.vue'
+import { useNotificationsApi } from '@/api/notifications'
 import type { Topic } from '@/types/graph'
 import type { RoadmapSummary, Subject } from '@/types/subjects'
 
@@ -21,27 +24,33 @@ const wrappers: ReturnType<typeof mount>[] = []
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
+
+function useLiveFetch() {
+  let cookie = ''
+  vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+    const headers = new Headers(init?.headers)
+    headers.set('Origin', liveUrl!)
+    if (cookie) headers.set('Cookie', cookie)
+    const response = await realFetch(new URL(input, liveUrl), { ...init, headers })
+    const setCookie = response.headers.get('set-cookie')
+    if (setCookie) cookie = setCookie.split(';')[0]!
+    return response
+  })
+}
 
 describe.skipIf(!liveUrl)('Live frontend and backend integration', () => {
   it('registers, signs in, plans tasks, reads real progress, report, PDF and history, refreshes and logs out', async () => {
     setActivePinia(createPinia())
-    let cookie = ''
-    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
-      const headers = new Headers(init?.headers)
-      headers.set('Origin', liveUrl!)
-      if (cookie) headers.set('Cookie', cookie)
-      const response = await realFetch(new URL(input, liveUrl), { ...init, headers })
-      const setCookie = response.headers.get('set-cookie')
-      if (setCookie) cookie = setCookie.split(';')[0]!
-      return response
-    })
+    useLiveFetch()
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
         { path: '/register', component: RegisterView },
         { path: '/login', component: LoginView },
         { path: '/profile', component: { template: '<p>Профиль</p>' } },
+        { path: '/reports', component: ReportsView },
       ],
     })
     await router.push('/register')
@@ -135,19 +144,43 @@ describe.skipIf(!liveUrl)('Live frontend and backend integration', () => {
       body: JSON.stringify({ studyStatus: 'completed' }),
     })
     const api = useLearningApi()
+    const emptyRoadmap = await auth.authorizedRequest<RoadmapSummary>(
+      `/subjects/${subject.id}/roadmaps`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ title: 'Пустой роадмап для проверки фильтра' }),
+      },
+    )
     const statistics = await api.statistics()
     expect(statistics.learning.percentage).toBe(25)
     expect(statistics.learning.completedTopics).toBe(1)
     const dashboard = mount(DashboardView, { global: { plugins: [router] } })
     wrappers.push(dashboard)
     await vi.waitFor(() => expect(dashboard.text()).toContain('25%'), { timeout: 10000 })
-    const reports = mount(ReportsView)
+    await router.push(`/reports?roadmapId=${roadmap.id}`)
+    const reports = mount(ReportsView, { global: { plugins: [router] } })
     wrappers.push(reports)
     await vi.waitFor(() => expect(reports.text()).toContain('Задача после изменения'), {
       timeout: 10000,
     })
     expect(reports.text()).toContain('25%')
-    const blob = await api.pdf()
+    expect(reports.find('.report-document').text()).not.toContain(
+      'Пустой роадмап для проверки фильтра',
+    )
+    const selected = await api.report(roadmap.id)
+    expect(selected.roadmapId).toBe(roadmap.id)
+    expect(selected.statistics.learning.roadmaps).toHaveLength(1)
+    await reports.get('#report-roadmap').setValue(emptyRoadmap.id)
+    await vi.waitFor(
+      () => expect(reports.get('[role="img"]').attributes('aria-label')).toContain('0%'),
+      { timeout: 10000 },
+    )
+    await reports.get('#report-roadmap').setValue(roadmap.id)
+    await vi.waitFor(
+      () => expect(reports.get('[role="img"]').attributes('aria-label')).toContain('25%'),
+      { timeout: 10000 },
+    )
+    const blob = await api.pdf(roadmap.id)
     expect(blob.type).toBe('application/pdf')
     expect(await blob.slice(0, 5).text()).toBe('%PDF-')
     const downloaded: Blob[] = []
@@ -199,4 +232,68 @@ describe.skipIf(!liveUrl)('Live frontend and backend integration', () => {
       status: 401,
     })
   }, 90000)
+
+  it('receives a deadline reminder from the real background worker, reads it and saves notification settings', async () => {
+    setActivePinia(createPinia())
+    useLiveFetch()
+    const unique = crypto.randomUUID()
+    const email = `notifications-${unique}@example.com`
+    const password = `StudyGraph!${unique}`
+    await request('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email, password, displayName: 'Проверка уведомлений' }),
+    })
+    const auth = useAuthStore()
+    await auth.login({ email, password })
+    const tasks = useTasksApi()
+    const task = await tasks.create({
+      title: 'Проверить напоминание',
+      description: null,
+      priority: 'Normal',
+      dueAt: new Date(Date.now() + 3600000).toISOString(),
+    })
+    try {
+      const api = useNotificationsApi()
+      await vi.waitFor(
+        async () =>
+          expect((await api.list()).items.some((item) => item.taskId === task.id)).toBe(true),
+        { timeout: 75000, interval: 1000 },
+      )
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: ['/notifications', '/profile', '/tasks'].map((path) => ({
+          path,
+          component: { template: '<p />' },
+        })),
+      })
+      await router.push('/notifications')
+      const notifications = mount(NotificationsView, { global: { plugins: [router] } })
+      wrappers.push(notifications)
+      await vi.waitFor(() => expect(notifications.text()).toContain('Проверить напоминание'), {
+        timeout: 10000,
+      })
+      await notifications
+        .findAll('button')
+        .find((button) => button.text() === 'Отметить прочитанным')!
+        .trigger('click')
+      await vi.waitFor(() => expect(notifications.text()).toContain('Прочитано'), {
+        timeout: 10000,
+      })
+      expect((await api.unreadCount()).unreadCount).toBe(0)
+      const settings = mount(NotificationSettings, { global: { plugins: [router] } })
+      wrappers.push(settings)
+      await vi.waitFor(() => expect(settings.find('#deadline-reminders').exists()).toBe(true), {
+        timeout: 10000,
+      })
+      await settings.get('#deadline-reminders').setValue(false)
+      await settings.get('form').trigger('submit')
+      await vi.waitFor(() => expect(settings.text()).toContain('Настройки сохранены.'), {
+        timeout: 10000,
+      })
+      expect((await api.settings()).deadlineRemindersEnabled).toBe(false)
+    } finally {
+      await tasks.remove(task.id)
+      await auth.logout()
+    }
+  }, 100000)
 })

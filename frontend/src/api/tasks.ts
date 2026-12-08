@@ -1,5 +1,5 @@
 import { useAuthStore } from '@/stores/auth'
-import type { Page, StudyTask, StudyTaskInput, TaskFilters, TaskStatus } from '@/types/planning'
+import type { TaskPage, StudyTask, StudyTaskInput, TaskFilters, TaskStatus } from '@/types/planning'
 
 export function useTasksApi() {
   const auth = useAuthStore()
@@ -9,7 +9,7 @@ export function useTasksApi() {
       Object.entries(filters).forEach(([key, value]) => {
         if (value !== undefined) query.set(key, String(value))
       })
-      return auth.authorizedRequest<Page<StudyTask>>(`/tasks?${query}`)
+      return auth.authorizedRequest<TaskPage>(`/tasks?${query}`)
     },
     create: (input: StudyTaskInput) =>
       auth.authorizedRequest<StudyTask>('/tasks', { method: 'POST', body: JSON.stringify(input) }),

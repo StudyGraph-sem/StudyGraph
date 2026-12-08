@@ -17,6 +17,7 @@ defineProps<{ report: ProgressReport }>()
       <p class="muted">Сформирован {{ formatDate(report.statistics.generatedAt) }}</p>
     </section>
     <ProgressSummary :learning="report.statistics.learning" />
+    <p class="notice">{{ report.taskScopeDescription }}</p>
     <TaskStatistics :tasks="report.statistics.tasks" />
     <section class="card">
       <h2>Задачи и дедлайны</h2>

@@ -14,23 +14,24 @@ public static class ReportEndpoints
             context.HttpContext.Response.Headers.CacheControl = "no-store";
             return await next(context);
         });
-        group.MapGet("/statistics", async (HttpContext context, IStatisticsService service, CancellationToken ct) =>
+        group.MapGet("/statistics", async (Guid? roadmapId, HttpContext context, IStatisticsService service, CancellationToken ct) =>
         {
-            var result = await service.GetAsync(UserId(context), ct);
+            var result = await service.GetAsync(UserId(context), ct, roadmapId);
             return result is null ? Results.NotFound() : Results.Ok(result);
-        }).Produces<StatisticsResponse>().Produces(401).Produces(404);
-        group.MapGet("/reports/progress", async (HttpContext context, IReportService service, CancellationToken ct) =>
+        }).Produces<StatisticsResponse>().Produces(400).Produces(401).Produces(404);
+        group.MapGet("/reports/progress", async (Guid? roadmapId, HttpContext context, IReportService service, CancellationToken ct) =>
         {
-            var result = await service.GetAsync(UserId(context), ct);
+            var result = await service.GetAsync(UserId(context), ct, roadmapId);
             return result is null ? Results.NotFound() : Results.Ok(result);
-        }).Produces<ProgressReportResponse>().Produces(401).Produces(404);
-        group.MapGet("/reports/progress/pdf", async (HttpContext context, IReportService reports, IPdfReportService pdf, CancellationToken ct) =>
+        }).Produces<ProgressReportResponse>().Produces(400).Produces(401).Produces(404);
+        group.MapGet("/reports/progress/pdf", async (Guid? roadmapId, HttpContext context, IReportService reports, IPdfReportService pdf, CancellationToken ct) =>
         {
-            var report = await reports.GetAsync(UserId(context), ct);
+            var report = await reports.GetAsync(UserId(context), ct, roadmapId);
             if (report is null) return Results.NotFound();
             ct.ThrowIfCancellationRequested();
-            return Results.File(pdf.Generate(report), "application/pdf", $"studygraph-report-{report.Statistics.GeneratedAt:yyyyMMdd-HHmmss}.pdf");
-        }).Produces(200, contentType: "application/pdf").Produces(401).Produces(404);
+            var prefix = roadmapId.HasValue ? $"studygraph-roadmap-{roadmapId.Value:N}" : "studygraph-report";
+            return Results.File(pdf.Generate(report), "application/pdf", $"{prefix}-{report.Statistics.GeneratedAt:yyyyMMdd-HHmmss}.pdf");
+        }).Produces(200, contentType: "application/pdf").Produces(400).Produces(401).Produces(404);
         return app;
     }
     private static Guid UserId(HttpContext context) => Guid.Parse(context.User.FindFirst("sub")!.Value);

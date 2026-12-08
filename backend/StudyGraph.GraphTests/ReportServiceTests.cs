@@ -13,7 +13,7 @@ public sealed class ReportServiceTests
     private readonly DateTime now = new(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
     private sealed class EmptyRepository : IReportRepository
     {
-        public Task<(ReportUserResponse User, IReadOnlyList<StudyTask> Tasks, IReadOnlyList<LearningRoadmapSnapshot> Learning)?> ReadAsync(Guid userId, CancellationToken cancellationToken) =>
+        public Task<(ReportUserResponse User, IReadOnlyList<StudyTask> Tasks, IReadOnlyList<LearningRoadmapSnapshot> Learning)?> ReadAsync(Guid userId, CancellationToken cancellationToken, Guid? roadmapId = null) =>
             Task.FromResult<(ReportUserResponse, IReadOnlyList<StudyTask>, IReadOnlyList<LearningRoadmapSnapshot>)?>(null);
     }
     private StudyTaskResponse TaskItem(string title, DateTime? dueAt, StudyTaskStatus status = StudyTaskStatus.Todo) =>

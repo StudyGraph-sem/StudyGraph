@@ -2,6 +2,7 @@
 import { onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import NotificationSettings from '@/components/NotificationSettings.vue'
 const auth = useAuthStore()
 const router = useRouter()
 const error = ref('')
@@ -57,4 +58,5 @@ async function renew() {
     <p v-if="busy" role="status">Выполняется запрос…</p>
     <p v-if="error" role="alert">{{ error }}</p>
   </section>
+  <NotificationSettings />
 </template>

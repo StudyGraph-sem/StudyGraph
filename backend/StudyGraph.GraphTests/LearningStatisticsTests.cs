@@ -13,7 +13,7 @@ public sealed class LearningStatisticsTests
 
     private sealed class Repository : IReportRepository
     {
-        public Task<(ReportUserResponse User, IReadOnlyList<StudyTask> Tasks, IReadOnlyList<LearningRoadmapSnapshot> Learning)?> ReadAsync(Guid userId, CancellationToken cancellationToken) =>
+        public Task<(ReportUserResponse User, IReadOnlyList<StudyTask> Tasks, IReadOnlyList<LearningRoadmapSnapshot> Learning)?> ReadAsync(Guid userId, CancellationToken cancellationToken, Guid? roadmapId = null) =>
             Task.FromResult<(ReportUserResponse, IReadOnlyList<StudyTask>, IReadOnlyList<LearningRoadmapSnapshot>)?>(null);
     }
 
