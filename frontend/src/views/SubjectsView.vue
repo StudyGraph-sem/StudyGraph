@@ -553,52 +553,9 @@ onMounted(() => loadSubjects())
 </template>
 
 <style>
-body:has(.subjects-page) {
-  margin: 0;
-  background: #f7f7f6;
-  color: #202020;
-  font-family: 'Trebuchet MS', Arial, sans-serif;
-}
-body:has(.subjects-page) > #app > header {
-  height: 74px;
-  box-sizing: border-box;
-  padding: 0 5%;
-  display: flex;
-  align-items: center;
-  gap: 55px;
-  background: #fff;
-  border-bottom: 1px solid #e8e8e7;
-}
-body:has(.subjects-page) > #app > header > strong {
-  font-size: 20px;
-  letter-spacing: -0.8px;
-}
-body:has(.subjects-page) > #app > header nav {
-  display: flex;
-  gap: 30px;
-  margin: 0;
-}
-body:has(.subjects-page) > #app > header nav a {
-  text-decoration: none;
-  color: #777;
-  font-size: 14px;
-}
-body:has(.subjects-page) > #app > header nav a.router-link-active {
-  color: #202020;
-  font-weight: bold;
-}
-main:has(.subjects-page) {
-  max-width: none;
-}
 @media (min-width: 1001px) and (min-height: 650px) {
-  body:has(.subjects-page) {
-    overflow: hidden;
-  }
-  main:has(.subjects-page) {
-    height: calc(100vh - 74px);
-    height: calc(100dvh - 74px);
-    overflow: hidden;
-  }
+  body:has(.subjects-page) { overflow: hidden; }
+  main:has(.subjects-page) { height: calc(100dvh - 74px); overflow: hidden; }
 }
 </style>
 <style scoped>

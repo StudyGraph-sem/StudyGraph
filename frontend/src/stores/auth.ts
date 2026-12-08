@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { authApi } from '@/api/auth'
-import { ApiError, request } from '@/api/http'
+import { ApiError, request, type ResponseKind } from '@/api/http'
 import type { AuthResponse, LoginRequest, User } from '@/types/auth'
 import { clearShareTokens } from '@/features/graph/share'
 
@@ -77,13 +77,17 @@ export const useAuthStore = defineStore('auth', () => {
     clear()
     sessionError.value = ''
   }
-  async function authorizedRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+  async function authorizedRequest<T>(
+    path: string,
+    options: RequestInit = {},
+    kind: ResponseKind = 'json',
+  ): Promise<T> {
     if (!accessToken.value || Date.parse(expiresAt.value ?? '') <= Date.now() + 5000)
       await refresh()
     const send = () => {
       const headers = new Headers(options.headers)
       headers.set('Authorization', `Bearer ${accessToken.value}`)
-      return request<T>(path, { ...options, headers })
+      return request<T>(path, { ...options, headers }, kind)
     }
     const token = accessToken.value
     try {

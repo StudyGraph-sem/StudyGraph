@@ -22,12 +22,12 @@ function reply(body: unknown, status = 200) {
     headers: { 'Content-Type': 'application/json' },
   })
 }
-let fetchMock = vi.fn()
+let fetchMock = vi.fn<typeof fetch>()
 beforeEach(() => {
   setActivePinia(createPinia())
   localStorage.clear()
   sessionStorage.clear()
-  fetchMock = vi.fn()
+  fetchMock = vi.fn<typeof fetch>()
   vi.stubGlobal('fetch', fetchMock)
 })
 afterEach(() => vi.unstubAllGlobals())

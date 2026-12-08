@@ -6,7 +6,7 @@ import { ApiError } from '@/api/http'
 
 const subjectId = '22222222-2222-4222-8222-222222222222'
 const token = '33333333-3333-4333-8333-333333333333'
-const api = vi.hoisted(() => ({ get: vi.fn(), roadmaps: vi.fn() }))
+const api = vi.hoisted(() => ({ get: vi.fn<(...args: unknown[]) => Promise<unknown>>(), roadmaps: vi.fn<(...args: unknown[]) => Promise<unknown>>() }))
 vi.mock('@/api/subjects', () => ({ useSubjectsApi: () => api }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ params: { subjectId: '22222222-2222-4222-8222-222222222222' } }) }))
 

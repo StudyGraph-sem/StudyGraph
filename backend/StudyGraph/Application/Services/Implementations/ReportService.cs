@@ -12,6 +12,7 @@ public sealed class ReportService(IReportRepository repository, IStatisticsServi
         if (source is null) return null;
         var now = clock.GetUtcNow().UtcDateTime;
         var tasks = source.Value.Tasks.Select(task => StudyTaskMapping.ToResponse(task, now)).ToArray();
-        return ProgressReportMapping.ToResponse(source.Value.User, tasks, statistics.Calculate(userId, tasks, now));
+        var report = ProgressReportMapping.ToResponse(source.Value.User, tasks, statistics.Calculate(userId, tasks, now, source.Value.Learning));
+        return report with { ScopeTitle = source.Value.Learning.Count == 0 ? null : string.Join(", ", source.Value.Learning.Select(item => item.SubjectTitle).Distinct()) };
     }
 }

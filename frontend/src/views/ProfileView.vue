@@ -37,22 +37,24 @@ async function renew() {
 </script>
 <template>
   <h1>Личный кабинет</h1>
-  <dl v-if="auth.user">
-    <dt>Имя</dt>
-    <dd>{{ auth.user.displayName }}</dd>
-    <dt>Email</dt>
-    <dd>{{ auth.user.email }}</dd>
-    <dt>Роль</dt>
-    <dd>{{ auth.user.role }}</dd>
-    <dt>Дата регистрации</dt>
-    <dd>{{ new Date(auth.user.createdAt).toLocaleString('ru-RU') }}</dd>
-  </dl>
-  <p v-if="auth.expiresAt">
-    Access token действует до {{ new Date(auth.expiresAt).toLocaleTimeString('ru-RU') }}.
-  </p>
-  <button :disabled="busy" @click="run(() => auth.loadProfile())">Обновить профиль</button>
-  <button :disabled="busy" @click="run(renew)">Обновить сессию</button>
-  <button :disabled="busy" @click="run(logout)">Выйти</button>
-  <p v-if="busy" role="status">Выполняется запрос…</p>
-  <p v-if="error" role="alert">{{ error }}</p>
+  <section class="card profile-panel">
+    <dl v-if="auth.user">
+      <dt>Имя</dt>
+      <dd>{{ auth.user.displayName }}</dd>
+      <dt>Email</dt>
+      <dd>{{ auth.user.email }}</dd>
+      <dt>Роль</dt>
+      <dd>{{ auth.user.role }}</dd>
+      <dt>Дата регистрации</dt>
+      <dd>{{ new Date(auth.user.createdAt).toLocaleString('ru-RU') }}</dd>
+    </dl>
+    <p v-if="auth.expiresAt">
+      Access token действует до {{ new Date(auth.expiresAt).toLocaleTimeString('ru-RU') }}.
+    </p>
+    <button :disabled="busy" @click="run(() => auth.loadProfile())">Обновить профиль</button>
+    <button :disabled="busy" @click="run(renew)">Обновить сессию</button>
+    <button :disabled="busy" @click="run(logout)">Выйти</button>
+    <p v-if="busy" role="status">Выполняется запрос…</p>
+    <p v-if="error" role="alert">{{ error }}</p>
+  </section>
 </template>
