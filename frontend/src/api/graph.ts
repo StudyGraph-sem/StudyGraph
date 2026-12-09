@@ -7,6 +7,8 @@ export function useGraphApi() {
   const auth = useAuthStore()
   const id = encodeURIComponent
   return {
+    chat: (topicId: string, subjectId: string, messages: { role: 'user' | 'assistant'; content: string }[]) =>
+      auth.authorizedRequest<{ content: string }>(`/topics/${id(topicId)}/chat`, { method: 'POST', headers: shareHeaders(subjectId), body: JSON.stringify({ messages }) }),
     roadmap: (roadmapId: string, subjectId = '') => auth.authorizedRequest<RoadmapSummary>(`/roadmaps/${id(roadmapId)}`, { headers: shareHeaders(subjectId) }),
     subject: (subjectId: string) => auth.authorizedRequest<Subject>(`/subjects/${id(subjectId)}`, { headers: shareHeaders(subjectId) }),
     graph: (roadmapId: string, subjectId = '') => auth.authorizedRequest<RoadmapGraph>(`/roadmaps/${id(roadmapId)}/graph`, { headers: shareHeaders(subjectId) }),

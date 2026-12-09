@@ -28,6 +28,7 @@ using StudyGraph.Infrastructure.Notifications;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddHttpClient("Ollama", client => client.Timeout = TimeSpan.FromMinutes(3));
 builder.Services.AddOpenApi();
 
 builder.Services.AddCors(options =>
@@ -208,6 +209,7 @@ app.MapProgressHistoryEndpoints();
 app.MapGraphCatalogEndpoints();
 app.MapGraphTopicEndpoints();
 app.MapNoteEndpoints();
+app.MapTopicChatEndpoints();
 
 app.MapGet("/api/health", () =>
     {

@@ -15,6 +15,8 @@ using StudyGraph.Application.Graph.DTOs.Requests;
 using StudyGraph.Application.Graph.DTOs.Responses;
 using StudyGraph.Application.Graph.Repositories.Interfaces;
 using StudyGraph.Application.Graph.Services.Implementations;
+using StudyGraph.Application.Graph.Services.Interfaces;
+using StudyGraph.Application.Graph.Access;
 using StudyGraph.Domain.Entities.Graph;
 
 namespace StudyGraph.GraphTests;
@@ -23,6 +25,56 @@ public class GraphCatalogEndpointTests
 {
     private readonly Guid owner = Guid.NewGuid();
     private readonly Guid other = Guid.NewGuid();
+
+    [Fact]
+    public async Task ChatChecksAccessAndIncludesSelectedTopicInRequest()
+    {
+        var topics = new TestTopicRepository();
+        var topic = new Topic { Id = Guid.NewGuid(), RoadmapId = Guid.NewGuid(), Title = "PostgreSQL", Description = "Индексы", ImportanceWeight = 1 };
+        await topics.AddTopicAsync(topic, CancellationToken.None);
+        var access = new ChatTestAccess();
+        var handler = new ChatTestHandler();
+        using var root = new GraphFactory(new TestCatalogRepository(), topics);
+        using var factory = root.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<ITopicAccessService>();
+            services.AddSingleton<ITopicAccessService>(access);
+            services.AddHttpClient("Ollama").ConfigurePrimaryHttpMessageHandler(() => handler);
+        }));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        client.DefaultRequestHeaders.Add("X-Test-User", owner.ToString());
+        var input = new { messages = new[] { new { role = "user", content = "Объясни" } } };
+
+        access.Result = TopicAccessResult.Denied;
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync($"/api/topics/{topic.Id}/chat", input)).StatusCode);
+        Assert.Null(handler.Body);
+        access.Result = TopicAccessResult.Allowed;
+        var response = await client.PostAsJsonAsync($"/api/topics/{topic.Id}/chat", input);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var requestJson = JsonDocument.Parse(handler.Body!);
+        var sent = requestJson.RootElement.GetProperty("messages");
+        Assert.Contains("PostgreSQL", sent[0].GetProperty("content").GetString());
+        Assert.Contains("Индексы", sent[0].GetProperty("content").GetString());
+        Assert.Equal("Объясни", sent[1].GetProperty("content").GetString());
+        using var responseJson = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("Ответ", responseJson.RootElement.GetProperty("content").GetString());
+    }
+
+    private sealed class ChatTestAccess : ITopicAccessService
+    {
+        public TopicAccessResult Result { get; set; }
+        public Task<TopicAccessResult> CheckAsync(Guid topicId, ClaimsPrincipal? user, TopicAccessOperation operation, Guid? shareToken, CancellationToken cancellationToken) => Task.FromResult(Result);
+    }
+
+    private sealed class ChatTestHandler : HttpMessageHandler
+    {
+        public string? Body { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { message = new { role = "assistant", content = "Ответ" } }) };
+        }
+    }
 
     [Fact]
     public async Task OwnerCanCreateReadUpdateAndDeleteSubjectAndRoadmap()

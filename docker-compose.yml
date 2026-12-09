@@ -1,5 +1,14 @@
 
 services:
+  ollama:
+    image: ollama/ollama:latest
+    profiles: [ai]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
   postgres:
     image: postgres:17
     container_name: studygraph-postgres
@@ -75,6 +84,7 @@ services:
 
 
 volumes:
+  ollama_data:
   postgres_data:
   rabbitmq_data:
   mongodb_data:
