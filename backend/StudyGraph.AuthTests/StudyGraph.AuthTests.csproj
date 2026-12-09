@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\StudyGraph\StudyGraph.csproj" />
+    <Compile Include="..\Testing\PostgresTestDatabase.cs" Link="Testing\PostgresTestDatabase.cs" />
   </ItemGroup>
 
 </Project>

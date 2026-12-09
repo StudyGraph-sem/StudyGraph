@@ -10,20 +10,18 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using Npgsql;
 using StudyGraph.Application.DTOs.Responses;
 using StudyGraph.Application.Services.Implementations;
 using StudyGraph.Domain.Entities;
 using StudyGraph.Infrastructure.Persistence;
+using StudyGraph.Testing;
 
 namespace StudyGraph.AuthTests;
 
 public sealed class AuthTests : IAsyncLifetime
 {
-    private readonly string schema = "auth_test_" + Guid.NewGuid().ToString("N");
+    private PostgresTestDatabase database = null!;
     private readonly string key = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(48));
-    private string connectionString = "";
-    private bool schemaCreated;
     private WebApplicationFactory<Program> factory = null!;
     private HttpClient client = null!;
     private readonly string email = Guid.NewGuid().ToString("N") + "@example.com";
@@ -31,24 +29,12 @@ public sealed class AuthTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        var config = new ConfigurationBuilder().AddUserSecrets<Program>().AddEnvironmentVariables().Build();
-        var connection = Environment.GetEnvironmentVariable("STUDYGRAPH_TEST_CONNECTION")
-            ?? config.GetConnectionString("DefaultConnection")
-            ?? throw new InvalidOperationException("Set STUDYGRAPH_TEST_CONNECTION or development User Secrets.");
-        var builder = new NpgsqlConnectionStringBuilder(connection) { SearchPath = schema };
-        connectionString = builder.ConnectionString;
-        await using (var database = new NpgsqlConnection(connectionString))
-        {
-            await database.OpenAsync();
-            await using var command = new NpgsqlCommand($"CREATE SCHEMA {schema}", database);
-            await command.ExecuteNonQueryAsync();
-            schemaCreated = true;
-        }
-        await using (var context = Context()) await context.Database.MigrateAsync();
+        database = PostgresTestDatabase.FromConfiguration("auth");
+        await database.InitializeAsync();
         factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
         {
             host.UseEnvironment("Development");
-            host.UseSetting("ConnectionStrings:DefaultConnection", connectionString);
+            database.ConfigureHost(host);
             host.UseSetting("Jwt:Key", key);
             host.UseSetting("Jwt:Issuer", "StudyGraph");
             host.UseSetting("Jwt:Audience", "StudyGraph.Client");
@@ -60,17 +46,18 @@ public sealed class AuthTests : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
-        client?.Dispose();
-        if (factory is not null) await factory.DisposeAsync();
-        if (!schemaCreated) return;
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync();
-        await using var command = new NpgsqlCommand($"DROP SCHEMA IF EXISTS {schema} CASCADE", connection);
-        await command.ExecuteNonQueryAsync();
-        NpgsqlConnection.ClearPool(connection);
+        try
+        {
+            client?.Dispose();
+            if (factory is not null) await factory.DisposeAsync();
+        }
+        finally
+        {
+            if (database is not null) await database.DisposeAsync();
+        }
     }
 
-    private AppDbContext Context() => new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString).Options);
+    private AppDbContext Context() => database.CreateContext();
     private Task<HttpResponseMessage> Register(string? address = null) => client.PostAsJsonAsync("/api/auth/register", new { email = address ?? email, password = Password, displayName = "Tester" });
     private Task<HttpResponseMessage> Login(string password = Password) => client.PostAsJsonAsync("/api/auth/login", new { email, password });
     private static string Cookie(HttpResponseMessage response) => response.Headers.GetValues("Set-Cookie").Single().Split(';')[0];

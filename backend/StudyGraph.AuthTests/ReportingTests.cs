@@ -14,19 +14,17 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using Npgsql;
 using StudyGraph.Application.DTOs.Responses;
 using StudyGraph.Application.Services.Implementations;
 using StudyGraph.Infrastructure.Persistence;
+using StudyGraph.Testing;
 
 namespace StudyGraph.AuthTests;
 
 public sealed class ReportingTests : IAsyncLifetime
 {
-    private readonly string schema = "report_test_" + Guid.NewGuid().ToString("N");
+    private PostgresTestDatabase database = null!;
     private readonly string key = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(48));
-    private string connectionString = "";
-    private bool schemaCreated;
     private WebApplicationFactory<Program> factory = null!;
     private HttpClient client = null!;
     private readonly string email = Guid.NewGuid().ToString("N") + "@example.com";
@@ -37,25 +35,13 @@ public sealed class ReportingTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        var config = new ConfigurationBuilder().AddUserSecrets<Program>().AddEnvironmentVariables().Build();
-        var connection = Environment.GetEnvironmentVariable("STUDYGRAPH_TEST_CONNECTION")
-            ?? config.GetConnectionString("DefaultConnection")
-            ?? throw new InvalidOperationException("Set STUDYGRAPH_TEST_CONNECTION or development User Secrets.");
-        var builder = new NpgsqlConnectionStringBuilder(connection) { SearchPath = schema };
-        connectionString = builder.ConnectionString;
-        await using (var database = new NpgsqlConnection(connectionString))
-        {
-            await database.OpenAsync();
-            await using var command = new NpgsqlCommand($"CREATE SCHEMA {schema}", database);
-            await command.ExecuteNonQueryAsync();
-            schemaCreated = true;
-        }
-        await using (var context = Context()) await context.Database.MigrateAsync();
+        database = PostgresTestDatabase.FromConfiguration("reports");
+        await database.InitializeAsync();
         factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
         {
             host.UseEnvironment("Development");
             host.ConfigureServices(services => services.AddSingleton<TimeProvider>(clock));
-            host.UseSetting("ConnectionStrings:DefaultConnection", connectionString);
+            database.ConfigureHost(host);
             host.UseSetting("Jwt:Key", key);
             host.UseSetting("Jwt:Issuer", "StudyGraph");
             host.UseSetting("Jwt:Audience", "StudyGraph.Client");
@@ -73,17 +59,18 @@ public sealed class ReportingTests : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
-        client?.Dispose();
-        if (factory is not null) await factory.DisposeAsync();
-        if (!schemaCreated) return;
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync();
-        await using var command = new NpgsqlCommand($"DROP SCHEMA IF EXISTS {schema} CASCADE", connection);
-        await command.ExecuteNonQueryAsync();
-        NpgsqlConnection.ClearPool(connection);
+        try
+        {
+            client?.Dispose();
+            if (factory is not null) await factory.DisposeAsync();
+        }
+        finally
+        {
+            if (database is not null) await database.DisposeAsync();
+        }
     }
 
-    private AppDbContext Context() => new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString).Options);
+    private AppDbContext Context() => database.CreateContext();
     private void SignIn(Guid id, string role)
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -104,8 +91,9 @@ public sealed class ReportingTests : IAsyncLifetime
 
     private async Task<Guid> PostIdAsync(string path, object request)
     {
-        var response = await client.PostAsJsonAsync(path, request);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        using var response = await client.PostAsJsonAsync(path, request);
+        Assert.True(response.StatusCode == HttpStatusCode.Created,
+            $"POST {path}: expected 201 Created, received {(int)response.StatusCode} {response.ReasonPhrase}.");
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         return document.RootElement.GetProperty("id").GetGuid();
     }

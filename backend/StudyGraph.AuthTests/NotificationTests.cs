@@ -14,38 +14,27 @@ using StudyGraph.Domain.Entities;
 using StudyGraph.Infrastructure.Persistence;
 using StudyGraph.Infrastructure.Notifications;
 using Microsoft.Extensions.Logging.Abstractions;
+using StudyGraph.Testing;
 
 namespace StudyGraph.AuthTests;
 
 public sealed class NotificationTests : IAsyncLifetime
 {
-    private readonly string schema = "notification_test_" + Guid.NewGuid().ToString("N");
+    private PostgresTestDatabase database = null!;
     private readonly string key = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(48));
     private readonly Guid ownerId = Guid.NewGuid();
     private readonly FixedClock clock = new();
-    private string connectionString = "";
     private WebApplicationFactory<Program> factory = null!;
     private HttpClient client = null!;
-    private bool schemaCreated;
 
     public async Task InitializeAsync()
     {
-        var config = new ConfigurationBuilder().AddUserSecrets<Program>().AddEnvironmentVariables().Build();
-        var connection = Environment.GetEnvironmentVariable("STUDYGRAPH_TEST_CONNECTION")
-            ?? throw new InvalidOperationException("Set STUDYGRAPH_TEST_CONNECTION to a separate test database.");
-        connectionString = new NpgsqlConnectionStringBuilder(connection) { SearchPath = schema }.ConnectionString;
-        await using (var database = new NpgsqlConnection(connectionString))
-        {
-            await database.OpenAsync();
-            await using var command = new NpgsqlCommand($"CREATE SCHEMA {schema}", database);
-            await command.ExecuteNonQueryAsync();
-            schemaCreated = true;
-        }
-        await using (var context = Context()) await context.Database.MigrateAsync();
+        database = PostgresTestDatabase.FromConfiguration("notifications");
+        await database.InitializeAsync();
         factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
         {
             host.UseEnvironment("Development");
-            host.UseSetting("ConnectionStrings:DefaultConnection", connectionString);
+            database.ConfigureHost(host);
             host.UseSetting("Jwt:Key", key);
             host.UseSetting("Notifications:WorkerEnabled", "false");
             host.ConfigureServices(services => services.AddSingleton<TimeProvider>(clock));
@@ -61,17 +50,18 @@ public sealed class NotificationTests : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
-        client?.Dispose();
-        if (factory is not null) await factory.DisposeAsync();
-        if (!schemaCreated) return;
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync();
-        await using var command = new NpgsqlCommand($"DROP SCHEMA {schema} CASCADE", connection);
-        await command.ExecuteNonQueryAsync();
-        NpgsqlConnection.ClearPool(connection);
+        try
+        {
+            client?.Dispose();
+            if (factory is not null) await factory.DisposeAsync();
+        }
+        finally
+        {
+            if (database is not null) await database.DisposeAsync();
+        }
     }
 
-    private AppDbContext Context() => new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString).Options);
+    private AppDbContext Context() => database.CreateContext();
     private User NewUser(Guid id) => new() { Id = id, Email = id + "@example.com", DisplayName = "Test", Role = "User", PasswordHash = "unused", CreatedAt = clock.Now.UtcDateTime };
     private void SignIn(Guid id)
     {
