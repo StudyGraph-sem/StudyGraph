@@ -15,7 +15,7 @@ const auth = useAuthStore()
         <RouterLink to="/reports">Отчёт</RouterLink>
         <RouterLink to="/history">История</RouterLink>
         <NotificationBell />
-        <RouterLink to="/profile">Профиль</RouterLink>
+        <RouterLink class="profile-link" to="/profile">Профиль</RouterLink>
       </template>
       <template v-else>
         <RouterLink to="/login">Вход</RouterLink>
@@ -24,3 +24,8 @@ const auth = useAuthStore()
     </nav>
   </header>
 </template>
+
+<style scoped>
+nav:has(.profile-link) { flex: 1; }
+.profile-link { margin-left: auto; }
+</style>

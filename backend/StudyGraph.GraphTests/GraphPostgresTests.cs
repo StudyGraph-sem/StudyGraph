@@ -76,6 +76,102 @@ public sealed class GraphPostgresTests : IAsyncLifetime
 
     private AppDbContext Context() => database.CreateContext();
 
+    private async Task<HttpClient> CreateStudentAsync()
+    {
+        var student = new User { Id = Guid.NewGuid(), Email = $"{Guid.NewGuid()}@example.com", DisplayName = "Student", PasswordHash = "not-used", Role = "User", CreatedAt = DateTime.UtcNow };
+        await using (var context = Context()) { context.Users.Add(student); await context.SaveChangesAsync(); }
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Jwt:Key"] = jwtKey, ["Jwt:Issuer"] = "StudyGraph", ["Jwt:Audience"] = "StudyGraph.Client"
+        }).Build();
+        var (token, _) = new JwtTokenService(config).GenerateAccessToken(student);
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
+    [PostgreSqlFact]
+    public async Task OwnerCanUpdateAndDeleteGraphObjectsInOrder()
+    {
+        var createdSubject = await owner.PostAsJsonAsync("/api/subjects", new SubjectInput("Subject", "private"));
+        Assert.Equal(HttpStatusCode.Created, createdSubject.StatusCode);
+        var subject = (await createdSubject.Content.ReadFromJsonAsync<SubjectResponse>())!;
+        var updatedSubject = await owner.PutAsJsonAsync($"/api/subjects/{subject.Id}", new SubjectInput("Updated subject", "private", "Details"));
+        Assert.Equal(HttpStatusCode.OK, updatedSubject.StatusCode);
+        var storedSubject = (await owner.GetFromJsonAsync<SubjectResponse>($"/api/subjects/{subject.Id}"))!;
+        Assert.Equal("Updated subject", storedSubject.Title);
+        Assert.Equal("Details", storedSubject.Description);
+
+        var createdRoadmap = await owner.PostAsJsonAsync($"/api/subjects/{subject.Id}/roadmaps", new RoadmapInput("Roadmap"));
+        Assert.Equal(HttpStatusCode.Created, createdRoadmap.StatusCode);
+        var roadmap = (await createdRoadmap.Content.ReadFromJsonAsync<RoadmapResponse>())!;
+        var updatedRoadmap = await owner.PutAsJsonAsync($"/api/roadmaps/{roadmap.Id}", new RoadmapInput("Updated roadmap", "Details"));
+        Assert.Equal(HttpStatusCode.OK, updatedRoadmap.StatusCode);
+        Assert.Equal("Updated roadmap", (await owner.GetFromJsonAsync<RoadmapResponse>($"/api/roadmaps/{roadmap.Id}"))!.Title);
+
+        var path = $"/api/roadmaps/{roadmap.Id}";
+        var createdParent = await owner.PostAsJsonAsync($"{path}/topics", new TopicInput("Parent", 1));
+        var createdChild = await owner.PostAsJsonAsync($"{path}/topics", new TopicInput("Child", 1));
+        Assert.Equal(HttpStatusCode.Created, createdParent.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, createdChild.StatusCode);
+        var parent = (await createdParent.Content.ReadFromJsonAsync<TopicResponse>())!;
+        var child = (await createdChild.Content.ReadFromJsonAsync<TopicResponse>())!;
+        Assert.Equal(HttpStatusCode.OK, (await owner.PutAsJsonAsync($"/api/topics/{child.Id}", new TopicInput("Updated child", 2, PositionX: 15.5m, PositionY: -9, Level: 4))).StatusCode);
+        var storedChild = (await owner.GetFromJsonAsync<TopicResponse>($"/api/topics/{child.Id}"))!;
+        Assert.Equal("Updated child", storedChild.Title);
+        Assert.Equal(4, storedChild.Level);
+        Assert.Equal(15.5m, storedChild.PositionX);
+        Assert.Equal(-9, storedChild.PositionY);
+        Assert.Equal(HttpStatusCode.Created, (await owner.PostAsJsonAsync($"{path}/dependencies", new TopicLinkInput(parent.Id, child.Id))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.DeleteAsync($"/api/subjects/{subject.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.DeleteAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"{path}/dependencies/{parent.Id}/{child.Id}")).StatusCode);
+        Assert.Empty((await owner.GetFromJsonAsync<TopicLinkResponse[]>($"{path}/dependencies"))!);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"/api/topics/{child.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync($"/api/topics/{child.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"/api/topics/{parent.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"/api/subjects/{subject.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync($"/api/subjects/{subject.Id}")).StatusCode);
+    }
+
+    [PostgreSqlFact]
+    public async Task SharedReadDoesNotGrantWriteAndOldLinkStopsWorking()
+    {
+        using var student = await CreateStudentAsync();
+        var response = await owner.PostAsJsonAsync("/api/subjects", new SubjectInput("Shared", "unlisted"));
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var subject = (await response.Content.ReadFromJsonAsync<SubjectResponse>())!;
+        var createdRoadmap = await owner.PostAsJsonAsync($"/api/subjects/{subject.Id}/roadmaps", new RoadmapInput("Roadmap"));
+        var roadmap = (await createdRoadmap.Content.ReadFromJsonAsync<RoadmapResponse>())!;
+        var createdTopic = await owner.PostAsJsonAsync($"/api/roadmaps/{roadmap.Id}/topics", new TopicInput("Topic", 1));
+        var topic = (await createdTopic.Content.ReadFromJsonAsync<TopicResponse>())!;
+        var path = $"/api/subjects/{subject.Id}";
+        Assert.Equal(HttpStatusCode.Forbidden, (await student.GetAsync(path)).StatusCode);
+        var link = (await owner.GetFromJsonAsync<ShareLinkResponse>($"{path}/share-link"))!;
+        var token = new Uri(link.ShareUrl).Fragment["#shareToken=".Length..];
+        student.DefaultRequestHeaders.Add("X-StudyGraph-Share-Token", token);
+        Assert.Equal(HttpStatusCode.OK, (await student.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await student.GetAsync($"{path}/roadmaps")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await student.GetAsync($"/api/roadmaps/{roadmap.Id}/graph")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await student.PutAsJsonAsync($"/api/topics/{topic.Id}", new TopicInput("Changed", 1))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await student.DeleteAsync($"/api/topics/{topic.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await student.PutAsJsonAsync(path, new SubjectInput("Changed", "public"))).StatusCode);
+        Assert.Equal("Topic", (await owner.GetFromJsonAsync<TopicResponse>($"/api/topics/{topic.Id}"))!.Title);
+        Assert.Equal(HttpStatusCode.OK, (await owner.PutAsJsonAsync(path, new SubjectInput("Shared", "private"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await student.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await student.GetAsync($"/api/roadmaps/{roadmap.Id}/graph")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await owner.PutAsJsonAsync(path, new SubjectInput("Shared", "unlisted"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await student.GetAsync(path)).StatusCode);
+        var newLink = (await owner.GetFromJsonAsync<ShareLinkResponse>($"{path}/share-link"))!;
+        var newToken = new Uri(newLink.ShareUrl).Fragment["#shareToken=".Length..];
+        Assert.NotEqual(token, newToken);
+        student.DefaultRequestHeaders.Remove("X-StudyGraph-Share-Token");
+        student.DefaultRequestHeaders.Add("X-StudyGraph-Share-Token", newToken);
+        Assert.Equal(HttpStatusCode.OK, (await student.GetAsync(path)).StatusCode);
+    }
+
     [PostgreSqlFact]
     public async Task DatabaseRejectsOrphanNotesAndDirectTopicDeletion()
     {
