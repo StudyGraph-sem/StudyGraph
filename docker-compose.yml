@@ -38,6 +38,44 @@ services:
       timeout: 5s
       retries: 12
 
+  mongodb:
+    image: mongo:8.0
+    container_name: studygraph-mongodb
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGODB_USER:?Set MONGODB_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGODB_PASSWORD:?Set MONGODB_PASSWORD}
+    ports:
+      - "127.0.0.1:${MONGODB_PORT:-27017}:27017"
+    volumes:
+      - mongodb_data:/data/db
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - "const c = new Mongo('mongodb://127.0.0.1:27017'); const a = c.getDB('admin'); a.auth(process.env.MONGO_INITDB_ROOT_USERNAME, process.env.MONGO_INITDB_ROOT_PASSWORD); quit(a.runCommand({ping: 1}).ok ? 0 : 1)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: studygraph-minio
+    command: server /data --console-address ":9001"
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - minio_data:/data
+
+
 volumes:
   postgres_data:
   rabbitmq_data:
+  mongodb_data:
+  minio_data:

@@ -7,7 +7,13 @@ export class ApiError extends Error {
   }
 }
 
-export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+export type ResponseKind = 'json' | 'blob'
+
+export async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  kind: ResponseKind = 'json',
+): Promise<T> {
   const headers = new Headers(options.headers)
   headers.set('X-StudyGraph-CSRF', '1')
   if (options.body) headers.set('Content-Type', 'application/json')
@@ -30,14 +36,34 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
       400: 'Проверьте введённые данные.',
       401: 'Неверный email или пароль, либо сессия завершена.',
       403: 'Доступ запрещён. Проверьте адрес сайта и повторите попытку.',
-      404: 'Пользователь не найден.',
-      409: 'Пользователь с таким email уже зарегистрирован.',
+      404: 'Запрошенные данные не найдены.',
+      409: path.startsWith('/auth/')
+        ? 'Пользователь с таким email уже зарегистрирован.'
+        : 'Изменение конфликтует с текущими данными. Обновите страницу.',
       429: 'Слишком много попыток. Подождите минуту и попробуйте снова.',
+    }
+    let detail = ''
+    if (response.status === 400) {
+      const problem: unknown = await response.json().catch(() => null)
+      if (
+        problem &&
+        typeof problem === 'object' &&
+        'errors' in problem &&
+        problem.errors &&
+        typeof problem.errors === 'object'
+      ) {
+        detail = Object.values(problem.errors)
+          .flat()
+          .filter((value): value is string => typeof value === 'string')
+          .join(' ')
+          .slice(0, 1000)
+      }
     }
     throw new ApiError(
       response.status,
-      messages[response.status] ?? 'Ошибка сервера. Попробуйте позже.',
+      detail || messages[response.status] || 'Сервис временно недоступен. Попробуйте позже.',
     )
   }
-  return response.status === 204 ? (undefined as T) : ((await response.json()) as T)
+  if (response.status === 204) return undefined as T
+  return (kind === 'blob' ? await response.blob() : await response.json()) as T
 }

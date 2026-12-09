@@ -22,7 +22,7 @@ using StudyGraph.Infrastructure.Persistence;
 
 namespace StudyGraph.AuthTests;
 
-public sealed class MessagingTests : IAsyncLifetime
+public sealed partial class MessagingTests : IAsyncLifetime
 {
     private readonly string testId = Guid.NewGuid().ToString("N");
     private string connectionString = "";
@@ -95,12 +95,15 @@ public sealed class MessagingTests : IAsyncLifetime
             await channel.ExchangeDeleteAsync(options.DeadExchange);
         }
         if (services is not null) await services.DisposeAsync();
-        if (!schemaCreated) return;
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync();
-        await using var command = new NpgsqlCommand($"DROP SCHEMA {Schema} CASCADE", connection);
-        await command.ExecuteNonQueryAsync();
-        NpgsqlConnection.ClearPool(connection);
+        if (schemaCreated)
+        {
+            await using var connection = new NpgsqlConnection(connectionString);
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand($"DROP SCHEMA {Schema} CASCADE", connection);
+            await command.ExecuteNonQueryAsync();
+            NpgsqlConnection.ClearPool(connection);
+        }
+        await DisposeMongoHistoryAsync();
     }
     private AppDbContext Context() => new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString).Options);
     private static TopicCompleted Message() => TopicCompleted.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow);
@@ -328,6 +331,7 @@ public sealed class MessagingTests : IAsyncLifetime
             host.UseSetting("Jwt:Issuer", "StudyGraph");
             host.UseSetting("Jwt:Audience", "StudyGraph.Client");
             host.UseSetting("RabbitMq:Enabled", "false");
+            host.UseSetting("MongoDb:DatabaseName", MongoDatabaseName);
         });
         var http = application.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
         if (userId is Guid id)
@@ -496,11 +500,18 @@ public sealed class MessagingTests : IAsyncLifetime
         public int Invocations => Volatile.Read(ref invocations);
         public int FailuresRemaining;
         public bool Block;
+        public ITopicCompletedHandler? Inner;
+        public int InnerFailures;
         public async Task HandleAsync(TopicCompleted message, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref invocations);
             if (Block) await Task.Delay(Timeout.Infinite, cancellationToken);
             if (Interlocked.Decrement(ref FailuresRemaining) >= 0) throw new IOException("Simulated temporary failure");
+            if (Inner is not null)
+            {
+                try { await Inner.HandleAsync(message, cancellationToken); }
+                catch { Interlocked.Increment(ref InnerFailures); throw; }
+            }
         }
     }
     private sealed class FailingPublisher : ITopicCompletedPublisher

@@ -3,10 +3,10 @@ using StudyGraph.Application.DTOs.Responses;
 using StudyGraph.Application.Repositories.Interfaces;
 using StudyGraph.Application.Services.Interfaces;
 using StudyGraph.Domain.Entities;
+using StudyGraph.Application.Validators;
 
 namespace StudyGraph.Application.Services.Implementations;
-//TODO: проверить существование темы перед созданием
-public sealed class NoteService(INoteRepository repository) : INoteService
+public sealed class NoteService(INoteRepository repository, StudyTaskValidator validator) : INoteService
 {
     public async Task<NoteResponse?> GetByIdAsync(Guid topicId, Guid id, CancellationToken cancellationToken)
     {
@@ -38,7 +38,9 @@ public sealed class NoteService(INoteRepository repository) : INoteService
     public async Task<NoteResponse> CreateAsync(Guid topicId, CreateNoteRequest request, CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
-        
+
+        validator.Validate(request);
+
         var note = new Note
         {
             Id = Guid.NewGuid(),
@@ -48,11 +50,11 @@ public sealed class NoteService(INoteRepository repository) : INoteService
             CreatedAt = now,
             UpdatedAt = now
         };
-        
+
         repository.Add(note);
-        
+
         await repository.SaveChangesAsync(cancellationToken);
-        
+
         return new NoteResponse(
             note.Id,
             note.TopicId,
@@ -65,8 +67,9 @@ public sealed class NoteService(INoteRepository repository) : INoteService
 
     public async Task<NoteResponse?> UpdateAsync(Guid topicId, Guid id, UpdateNoteRequest request, CancellationToken cancellationToken)
     {
+        validator.Validate(request);
         var note = await repository.GetByIdAsync(topicId, id, cancellationToken);
-        
+
         if (note is null)
             return null;
 

@@ -1,4 +1,6 @@
 using StudyGraph.Infrastructure.Messaging;
+using StudyGraph.Infrastructure.MongoDB;
+using MongoDB.Driver;
 using System.Text.Json.Serialization;
 using StudyGraph.Application.Validators;
 using System.Threading.RateLimiting;
@@ -10,6 +12,7 @@ using Scalar.AspNetCore;
 using Microsoft.EntityFrameworkCore;
 using StudyGraph.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
+using Minio;
 using StudyGraph.API.Endpoints;
 using StudyGraph.Application.Repositories.Interfaces;
 using StudyGraph.Application.Services.Interfaces;
@@ -19,6 +22,8 @@ using StudyGraph.Infrastructure.Persistence.Repositories.Implementations;
 using StudyGraph.Application.Graph.Repositories.Interfaces;
 using StudyGraph.Application.Graph.Services.Interfaces;
 using StudyGraph.Application.Graph.Services.Implementations;
+using StudyGraph.Infrastructure.Storage;
+using StudyGraph.Infrastructure.Notifications;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -110,12 +115,20 @@ builder.Services.AddRateLimiter(options =>
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
-builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
+    options.SerializerOptions.NumberHandling = JsonNumberHandling.Strict;
+});
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<StudyTaskValidator>();
 builder.Services.AddScoped<IStudyTaskRepository, StudyTaskRepository>();
 builder.Services.AddScoped<IStudyTaskService, StudyTaskService>();
 builder.Services.AddScoped<IProgressService, ProgressService>();
+builder.Services.AddScoped<INotificationRepository, NotificationRepository>();
+builder.Services.AddScoped<INotificationService, NotificationService>();
+if (builder.Configuration.GetValue("Notifications:WorkerEnabled", true))
+    builder.Services.AddHostedService<DeadlineReminderWorker>();
 
 builder.Services.AddScoped<INoteRepository, NoteRepository>();
 builder.Services.AddScoped<INoteService, NoteService>();
@@ -131,13 +144,40 @@ builder.Services.AddScoped<IStatisticsService, StatisticsService>();
 builder.Services.AddScoped<IReportService, ReportService>();
 builder.Services.AddSingleton<IPdfReportService, PdfReportService>();
 var rabbitMq = builder.Configuration.GetSection("RabbitMq").Get<RabbitMqOptions>() ?? new();
+var mongoDb = builder.Configuration.GetSection("MongoDb").Get<MongoDbOptions>() ?? new();
+builder.Services.AddSingleton(mongoDb);
+builder.Services.AddSingleton<IMongoClient>(_ =>
+{
+    mongoDb.Validate();
+    var settings = MongoClientSettings.FromConnectionString(mongoDb.ConnectionString);
+    settings.ServerSelectionTimeout = TimeSpan.FromSeconds(3);
+    settings.ConnectTimeout = TimeSpan.FromSeconds(3);
+    settings.SocketTimeout = TimeSpan.FromSeconds(5);
+    return new MongoClient(settings);
+});
+builder.Services.AddSingleton<IMongoDatabase>(services =>
+    services.GetRequiredService<IMongoClient>().GetDatabase(mongoDb.DatabaseName));
+builder.Services.AddSingleton<IProgressHistoryRepository, ProgressHistoryRepository>();
 builder.Services.AddSingleton(rabbitMq);
+builder.Services.Configure<MinioOptions>(builder.Configuration.GetSection("Minio"));
+var minio = builder.Configuration.GetSection("Minio").Get<MinioOptions>()
+        ?? throw new InvalidOperationException("MinIO configuration is missing");
+builder.Services.AddSingleton<IMinioClient>(sp =>
+{
+    var minioClient = new MinioClient()
+        .WithEndpoint(minio.Endpoint)
+        .WithCredentials(minio.AccessKey, minio.SecretKey);
+    if (minio.UseSSL)
+        minioClient = minioClient.WithSSL();
+    return minioClient.Build();
+});
 builder.Services.AddScoped<ITopicCompletionOutbox, TopicCompletionOutbox>();
 builder.Services.AddScoped<ITopicCompletedHandler, TopicCompletedHandler>();
 builder.Services.AddScoped<ITopicCompletedProcessor, TopicCompletedProcessor>();
 if (rabbitMq.Enabled)
 {
     rabbitMq.Validate();
+    mongoDb.Validate();
     builder.Services.AddSingleton<RabbitMqClient>();
     builder.Services.AddSingleton<ITopicCompletedPublisher>(services => services.GetRequiredService<RabbitMqClient>());
     builder.Services.AddScoped<OutboxDispatcher>();
@@ -162,9 +202,12 @@ app.UseAuthorization();
 
 app.MapAuthEndpoints();
 app.MapStudyTaskEndpoints();
+app.MapNotificationEndpoints();
 app.MapReportEndpoints();
+app.MapProgressHistoryEndpoints();
 app.MapGraphCatalogEndpoints();
 app.MapGraphTopicEndpoints();
+app.MapNoteEndpoints();
 
 app.MapGet("/api/health", () =>
     {

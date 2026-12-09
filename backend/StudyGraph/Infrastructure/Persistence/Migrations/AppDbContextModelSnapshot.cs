@@ -24,6 +24,77 @@ namespace StudyGraph.Infrastructure.Persistence.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "subject_visibility", new[] { "private", "public", "unlisted" });
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("StudyGraph.Domain.Entities.DeadlineNotification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("DueAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ReadAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TaskId");
+
+                    b.HasIndex("UserId", "CreatedAt");
+
+                    b.HasIndex("UserId", "TaskId", "DueAt")
+                        .IsUnique();
+
+                    b.ToTable("deadline_notifications", (string)null);
+                });
+
+            modelBuilder.Entity("StudyGraph.Domain.Entities.FileAsset", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("Hash")
+                        .HasColumnType("text");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StorageKey")
+                        .IsUnique();
+
+                    b.ToTable("file_assets", (string)null);
+                });
+
             modelBuilder.Entity("StudyGraph.Domain.Entities.Graph.Roadmap", b =>
                 {
                     b.Property<Guid>("Id")
@@ -207,6 +278,28 @@ namespace StudyGraph.Infrastructure.Persistence.Migrations
                     b.HasIndex("TopicId");
 
                     b.ToTable("notes", (string)null);
+                });
+
+            modelBuilder.Entity("StudyGraph.Domain.Entities.NoteFile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("NoteId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FileId");
+
+                    b.HasIndex("NoteId", "FileId")
+                        .IsUnique();
+
+                    b.ToTable("note_files", (string)null);
                 });
 
             modelBuilder.Entity("StudyGraph.Domain.Entities.OutboxMessage", b =>
@@ -395,6 +488,34 @@ namespace StudyGraph.Infrastructure.Persistence.Migrations
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("StudyGraph.Domain.Entities.UserNotificationSettings", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("DeadlineRemindersEnabled")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("user_notification_settings", (string)null);
+                });
+
+            modelBuilder.Entity("StudyGraph.Domain.Entities.DeadlineNotification", b =>
+                {
+                    b.HasOne("StudyGraph.Domain.Entities.StudyTask", null)
+                        .WithMany()
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("StudyGraph.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("StudyGraph.Domain.Entities.Graph.Roadmap", b =>
                 {
                     b.HasOne("StudyGraph.Domain.Entities.Graph.Subject", null)
@@ -448,6 +569,25 @@ namespace StudyGraph.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("StudyGraph.Domain.Entities.NoteFile", b =>
+                {
+                    b.HasOne("StudyGraph.Domain.Entities.FileAsset", "File")
+                        .WithMany()
+                        .HasForeignKey("FileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("StudyGraph.Domain.Entities.Note", "Note")
+                        .WithMany()
+                        .HasForeignKey("NoteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("File");
+
+                    b.Navigation("Note");
+                });
+
             modelBuilder.Entity("StudyGraph.Domain.Entities.RefreshToken", b =>
                 {
                     b.HasOne("StudyGraph.Domain.Entities.User", null)
@@ -462,6 +602,15 @@ namespace StudyGraph.Infrastructure.Persistence.Migrations
                     b.HasOne("StudyGraph.Domain.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("StudyGraph.Domain.Entities.UserNotificationSettings", b =>
+                {
+                    b.HasOne("StudyGraph.Domain.Entities.User", null)
+                        .WithOne()
+                        .HasForeignKey("StudyGraph.Domain.Entities.UserNotificationSettings", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

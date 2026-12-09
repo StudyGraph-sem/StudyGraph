@@ -15,6 +15,8 @@ public class AppDbContext : DbContext
     public DbSet<User> Users => Set<User>();
     public DbSet<StudyTask> StudyTasks => Set<StudyTask>();
     public DbSet<Note> Notes => Set<Note>();
+    public DbSet<FileAsset> FileAssets => Set<FileAsset>();
+    public DbSet<NoteFile> NoteFiles => Set<NoteFile>();
     public DbSet<Subject> Subjects => Set<Subject>();
     public DbSet<Roadmap> Roadmaps => Set<Roadmap>();
     public DbSet<Topic> Topics => Set<Topic>();
