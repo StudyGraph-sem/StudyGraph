@@ -12,6 +12,7 @@ using StudyGraph.Application.Graph.DTOs.Responses;
 using StudyGraph.Application.Services.Implementations;
 using StudyGraph.Domain.Entities;
 using StudyGraph.Infrastructure.Persistence;
+using StudyGraph.Testing;
 
 namespace StudyGraph.GraphTests;
 
@@ -19,44 +20,30 @@ public sealed class PostgreSqlFactAttribute : FactAttribute
 {
     public PostgreSqlFactAttribute()
     {
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("STUDYGRAPH_TEST_CONNECTION")))
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("STUDYGRAPH_TEST_CONNECTION")) &&
+            string.IsNullOrWhiteSpace(new ConfigurationBuilder().AddUserSecrets<Program>().Build().GetConnectionString("TestConnection")))
             Skip = "Set STUDYGRAPH_TEST_CONNECTION to the dedicated studygraph_tests database.";
     }
 }
 
 public sealed class GraphPostgresTests : IAsyncLifetime
 {
-    private readonly string schema = "graph_test_" + Guid.NewGuid().ToString("N");
+    private PostgresTestDatabase database = null!;
     private readonly Guid ownerId = Guid.NewGuid();
     private readonly string jwtKey = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(48));
-    private string connectionString = "";
-    private bool schemaCreated;
     private WebApplicationFactory<Program> factory = null!;
     private HttpClient owner = null!;
     private HttpClient guest = null!;
 
     public async Task InitializeAsync()
     {
-        var connection = Environment.GetEnvironmentVariable("STUDYGRAPH_TEST_CONNECTION")!;
-        var builder = new NpgsqlConnectionStringBuilder(connection);
-        if (builder.Database != "studygraph_tests")
-            throw new InvalidOperationException("Integration tests require the dedicated studygraph_tests database.");
-        builder.Database = "studygraph_graph_tests";
-        builder.SearchPath = schema;
-        connectionString = builder.ConnectionString;
-        await using (var database = new NpgsqlConnection(connectionString))
-        {
-            await database.OpenAsync();
-            await using var command = new NpgsqlCommand($"CREATE SCHEMA {schema}", database);
-            await command.ExecuteNonQueryAsync();
-            schemaCreated = true;
-        }
-        await using (var context = Context()) await context.Database.MigrateAsync();
+        database = PostgresTestDatabase.FromConfiguration("graph");
+        await database.InitializeAsync();
         factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
         {
             host.UseEnvironment("Development");
             host.ConfigureLogging(logging => logging.ClearProviders());
-            host.UseSetting("ConnectionStrings:DefaultConnection", connectionString);
+            database.ConfigureHost(host);
             host.UseSetting("Jwt:Key", jwtKey);
             host.UseSetting("Jwt:Issuer", "StudyGraph");
             host.UseSetting("Jwt:Audience", "StudyGraph.Client");
@@ -75,17 +62,19 @@ public sealed class GraphPostgresTests : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
-        owner?.Dispose();
-        guest?.Dispose();
-        if (factory is not null) await factory.DisposeAsync();
-        if (!schemaCreated) return;
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync();
-        await using var command = new NpgsqlCommand($"DROP SCHEMA IF EXISTS {schema} CASCADE", connection);
-        await command.ExecuteNonQueryAsync();
+        try
+        {
+            owner?.Dispose();
+            guest?.Dispose();
+            if (factory is not null) await factory.DisposeAsync();
+        }
+        finally
+        {
+            if (database is not null) await database.DisposeAsync();
+        }
     }
 
-    private AppDbContext Context() => new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString).Options);
+    private AppDbContext Context() => database.CreateContext();
 
     [PostgreSqlFact]
     public async Task DatabaseRejectsOrphanNotesAndDirectTopicDeletion()

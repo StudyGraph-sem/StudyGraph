@@ -356,6 +356,8 @@ public class GraphCatalogEndpointTests
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
+            builder.UseSetting("RabbitMq:Enabled", "false");
+            builder.UseSetting("Notifications:WorkerEnabled", "false");
             builder.UseSetting("Jwt:Key", "test-signing-key-1234567890-abcdefgh");
             builder.UseSetting("Jwt:Issuer", "StudyGraph");
             builder.UseSetting("Jwt:Audience", "StudyGraph.Client");

@@ -9,7 +9,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Npgsql;
 using RabbitMQ.Client;
 using StudyGraph.Application.Events;
 using StudyGraph.Application.Graph.DTOs.Responses;
@@ -19,14 +18,14 @@ using StudyGraph.Domain.Entities;
 using StudyGraph.Domain.Entities.Graph;
 using StudyGraph.Infrastructure.Messaging;
 using StudyGraph.Infrastructure.Persistence;
+using StudyGraph.Testing;
 
 namespace StudyGraph.AuthTests;
 
 public sealed partial class MessagingTests : IAsyncLifetime
 {
     private readonly string testId = Guid.NewGuid().ToString("N");
-    private string connectionString = "";
-    private bool schemaCreated;
+    private PostgresTestDatabase database = null!;
     private ServiceProvider services = null!;
     private RabbitMqOptions options = null!;
     private RabbitMqClient client = null!;
@@ -35,22 +34,12 @@ public sealed partial class MessagingTests : IAsyncLifetime
     private WebApplicationFactory<Program>? application;
     private readonly string jwtKey = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(48));
     private OutboxWorker? outboxWorker;
-    private string Schema => "messaging_test_" + testId;
 
     public async Task InitializeAsync()
     {
         var config = new ConfigurationBuilder().AddUserSecrets<Program>().AddEnvironmentVariables().Build();
-        var source = Environment.GetEnvironmentVariable("STUDYGRAPH_TEST_CONNECTION") ?? config.GetConnectionString("DefaultConnection")
-            ?? throw new InvalidOperationException("A test PostgreSQL connection is required.");
-        connectionString = new NpgsqlConnectionStringBuilder(source) { Database = "studygraph_messaging_tests", SearchPath = Schema }.ConnectionString;
-        await using (var connection = new NpgsqlConnection(connectionString))
-        {
-            await connection.OpenAsync();
-            await using var command = new NpgsqlCommand($"CREATE SCHEMA {Schema}", connection);
-            await command.ExecuteNonQueryAsync();
-            schemaCreated = true;
-        }
-        await using (var context = Context()) await context.Database.MigrateAsync();
+        database = PostgresTestDatabase.FromConfiguration("messaging", config);
+        await database.InitializeAsync();
         options = config.GetSection("RabbitMq").Get<RabbitMqOptions>() ?? new();
         options.NamePrefix = "test-" + testId;
         options.MaxPublishAttempts = 2;
@@ -60,7 +49,7 @@ public sealed partial class MessagingTests : IAsyncLifetime
         collection.AddLogging(builder => builder.SetMinimumLevel(LogLevel.Warning));
         collection.AddSingleton(options);
         collection.AddSingleton(TimeProvider.System);
-        collection.AddDbContext<AppDbContext>(builder => builder.UseNpgsql(connectionString));
+        collection.AddDbContext<AppDbContext>(builder => builder.UseNpgsql(database.ConnectionString));
         collection.AddSingleton<RabbitMqClient>();
         collection.AddSingleton<ITopicCompletedPublisher>(provider => provider.GetRequiredService<RabbitMqClient>());
         collection.AddSingleton<ITopicCompletedHandler>(handler);
@@ -75,37 +64,41 @@ public sealed partial class MessagingTests : IAsyncLifetime
     }
     public async Task DisposeAsync()
     {
-        if (application is not null) await application.DisposeAsync();
-        if (outboxWorker is not null)
+        try
         {
-            await outboxWorker.StopAsync(new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token);
-            outboxWorker.Dispose();
+            if (application is not null) await application.DisposeAsync();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            if (outboxWorker is not null) await outboxWorker.StopAsync(timeout.Token);
+            if (consumer is not null) await consumer.StopAsync(timeout.Token);
+            if (client is not null)
+            {
+                await using var channel = await client.OpenChannelAsync(timeout.Token);
+                await channel.QueueDeleteAsync(options.Queue, false, false, cancellationToken: timeout.Token);
+                await channel.QueueDeleteAsync(options.DeadQueue, false, false, cancellationToken: timeout.Token);
+                await channel.ExchangeDeleteAsync(options.Exchange, cancellationToken: timeout.Token);
+                await channel.ExchangeDeleteAsync(options.DeadExchange, cancellationToken: timeout.Token);
+            }
         }
-        if (consumer is not null)
+        finally
         {
-            await consumer.StopAsync(new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token);
-            consumer.Dispose();
+            try
+            {
+                if (services is not null) await services.DisposeAsync();
+            }
+            finally
+            {
+                try
+                {
+                    await DisposeMongoHistoryAsync();
+                }
+                finally
+                {
+                    if (database is not null) await database.DisposeAsync();
+                }
+            }
         }
-        if (client is not null)
-        {
-            await using var channel = await client.OpenChannelAsync(CancellationToken.None);
-            await channel.QueueDeleteAsync(options.Queue, false, false);
-            await channel.QueueDeleteAsync(options.DeadQueue, false, false);
-            await channel.ExchangeDeleteAsync(options.Exchange);
-            await channel.ExchangeDeleteAsync(options.DeadExchange);
-        }
-        if (services is not null) await services.DisposeAsync();
-        if (schemaCreated)
-        {
-            await using var connection = new NpgsqlConnection(connectionString);
-            await connection.OpenAsync();
-            await using var command = new NpgsqlCommand($"DROP SCHEMA {Schema} CASCADE", connection);
-            await command.ExecuteNonQueryAsync();
-            NpgsqlConnection.ClearPool(connection);
-        }
-        await DisposeMongoHistoryAsync();
     }
-    private AppDbContext Context() => new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString).Options);
+    private AppDbContext Context() => database.CreateContext();
     private static TopicCompleted Message() => TopicCompleted.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow);
     private async Task Enqueue(TopicCompleted message)
     {
@@ -326,7 +319,7 @@ public sealed partial class MessagingTests : IAsyncLifetime
         {
             host.UseEnvironment("Development");
             host.ConfigureLogging(logging => logging.ClearProviders());
-            host.UseSetting("ConnectionStrings:DefaultConnection", connectionString);
+            database.ConfigureHost(host);
             host.UseSetting("Jwt:Key", jwtKey);
             host.UseSetting("Jwt:Issuer", "StudyGraph");
             host.UseSetting("Jwt:Audience", "StudyGraph.Client");
