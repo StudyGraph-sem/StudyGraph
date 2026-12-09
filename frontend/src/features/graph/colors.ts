@@ -1,12 +1,12 @@
 export function levelColor(level: number | null): string {
-  if (level === null) return '#eeeeec'
-  if (level === 1) return '#d9e7ef'
-  if (level === 2) return '#deeee5'
-  if (level === 3) return '#f4e5cf'
+  if (level === null) return '#a5a5a0'
+  if (level === 1) return '#7797aa'
+  if (level === 2) return '#8bae9b'
+  if (level === 3) return '#c7a984'
 
   const hue = (level * 137.508) % 360
-  const saturation = 0.38
-  const lightness = 0.87
+  const saturation = 0.25
+  const lightness = 0.61
   const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation
   const segment = hue / 60
   const second = chroma * (1 - Math.abs((segment % 2) - 1))

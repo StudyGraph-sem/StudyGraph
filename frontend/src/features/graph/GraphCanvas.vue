@@ -3,7 +3,7 @@ import cytoscape, { type Core, type ElementDefinition } from 'cytoscape'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { RoadmapGraph } from '@/types/graph'
 import { topicPositions, type Point } from './layout'
-import { levelColor } from './colors'
+import { topicCard } from './node-card'
 
 const props = defineProps<{ graph: RoadmapGraph; canEdit: boolean; busy: boolean; selectedTopicId: string | null; selectedLinkKey: string | null }>()
 const emit = defineEmits<{
@@ -27,9 +27,15 @@ function render() {
   if (!cy) return
   const positions = topicPositions(props.graph)
   const previousCount = cy.nodes().length
+  const childCounts = new Map<string, number>()
+  const children = new Set<string>()
+  for (const link of props.graph.links) {
+    childCounts.set(link.parentTopicId, (childCounts.get(link.parentTopicId) ?? 0) + 1)
+    children.add(link.childTopicId)
+  }
   const elements: ElementDefinition[] = [
     ...props.graph.topics.map((topic) => ({
-      data: { id: topic.id, label: `${topic.isCompleted ? '✓  ' : ''}${topic.title}`, color: levelColor(topic.level) },
+      data: { id: topic.id, card: topicCard(topic, childCounts.get(topic.id) ?? 0, !children.has(topic.id) && childCounts.has(topic.id)) },
       position: positions.get(topic.id),
     })),
     ...props.graph.links.map((link) => ({
@@ -39,7 +45,7 @@ function render() {
   cy.batch(() => { cy!.elements().remove(); cy!.add(elements) })
   cy.autoungrabify(!props.canEdit || props.busy)
   syncSelection()
-  if ((firstRender || previousCount === 0) && props.graph.topics.length) cy.fit(undefined, 45)
+  if ((firstRender || previousCount === 0) && props.graph.topics.length) fit()
   firstRender = false
 }
 function resetPosition(id: string, position: Point) {
@@ -49,7 +55,11 @@ function zoom(factor: number) {
   if (!cy) return
   cy.zoom({ level: Math.min(2, Math.max(.25, cy.zoom() * factor)), renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } })
 }
-function fit() { if (cy && cy.nodes().length) cy.fit(undefined, 45) }
+function fit() {
+  if (!cy || !cy.nodes().length) return
+  cy.fit(undefined, 45)
+  if (cy.zoom() > 1) cy.zoom({ level: 1, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } })
+}
 defineExpose({ resetPosition })
 
 onMounted(() => {
@@ -63,10 +73,10 @@ onMounted(() => {
     wheelSensitivity: .18,
     boxSelectionEnabled: false,
     style: [
-      { selector: 'node', style: { shape: 'round-rectangle', label: 'data(label)', 'text-wrap': 'ellipsis', 'text-max-width': '145px', 'text-valign': 'center', 'text-halign': 'center', 'font-size': 14, color: '#242424', width: 170, height: 56, 'background-color': 'data(color)', 'border-width': 1, 'border-color': '#a7a7a3' } },
-      { selector: 'edge', style: { width: 2, 'curve-style': 'bezier', 'line-color': '#a9a9a5', 'target-arrow-color': '#a9a9a5', 'target-arrow-shape': 'triangle', 'arrow-scale': .8 } },
-      { selector: 'node.chosen', style: { 'border-width': 3, 'border-color': '#292929' } },
-      { selector: 'edge.chosen', style: { width: 4, 'line-color': '#363636', 'target-arrow-color': '#363636' } },
+      { selector: 'node', style: { shape: 'round-rectangle', width: 180, height: 64, 'background-color': '#ffffff', 'background-image': 'data(card)', 'background-fit': 'contain', 'border-width': 1, 'border-color': '#cccccc' } },
+      { selector: 'edge', style: { width: 1.5, 'curve-style': 'unbundled-bezier', 'control-point-distances': 28, 'control-point-weights': .5, 'line-color': '#bcbcbc' } },
+      { selector: 'node.chosen', style: { 'border-width': 2, 'border-color': '#292929', 'underlay-color': '#dddddd', 'underlay-opacity': 1, 'underlay-padding': 3 } },
+      { selector: 'edge.chosen', style: { width: 3, 'line-color': '#363636' } },
     ],
   })
   cy.on('tap', 'node', (event) => emit('selectTopic', event.target.id()))

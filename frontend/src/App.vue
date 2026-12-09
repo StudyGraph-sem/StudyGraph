@@ -9,7 +9,7 @@ const auth = useAuthStore()
     <nav aria-label="Основная навигация">
       <template v-if="auth.authenticated"
         ><RouterLink to="/subjects">Предметы</RouterLink
-        ><RouterLink to="/profile">Профиль</RouterLink></template
+        ><RouterLink class="profile-link" to="/profile">Профиль</RouterLink></template
       >
       <template v-else>
         <RouterLink to="/login">Вход</RouterLink>
@@ -22,3 +22,8 @@ const auth = useAuthStore()
     <RouterView />
   </main>
 </template>
+
+<style>
+header > nav:has(.profile-link) { flex: 1; }
+header > nav > .profile-link { margin-left: auto; }
+</style>
