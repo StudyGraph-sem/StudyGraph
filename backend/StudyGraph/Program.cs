@@ -121,6 +121,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
     options.SerializerOptions.NumberHandling = JsonNumberHandling.Strict;
 });
+builder.Services.Configure<FileUploadOptions>(builder.Configuration.GetSection("FileUpload"));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<StudyTaskValidator>();
 builder.Services.AddScoped<IStudyTaskRepository, StudyTaskRepository>();
@@ -141,6 +142,8 @@ builder.Services.AddScoped<IGraphCatalogRepository, GraphCatalogRepository>();
 builder.Services.AddScoped<IGraphTopicRepository, GraphTopicRepository>();
 builder.Services.AddScoped<RoadmapCopyService>();
 builder.Services.AddScoped<IRoadmapCopyRepository, RoadmapCopyRepository>();
+builder.Services.AddScoped<IFileService, FileService>();
+builder.Services.AddScoped<IFileRepository, FileRepository>();
 
 builder.Services.AddScoped<IReportRepository, ReportRepository>();
 builder.Services.AddScoped<IStatisticsService, StatisticsService>();
@@ -174,6 +177,7 @@ builder.Services.AddSingleton<IMinioClient>(sp =>
         minioClient = minioClient.WithSSL();
     return minioClient.Build();
 });
+builder.Services.AddScoped<IFileStorage, MinioFileStorage>();
 builder.Services.AddScoped<ITopicCompletionOutbox, TopicCompletionOutbox>();
 builder.Services.AddScoped<ITopicCompletedHandler, TopicCompletedHandler>();
 builder.Services.AddScoped<ITopicCompletedProcessor, TopicCompletedProcessor>();
@@ -206,6 +210,7 @@ app.UseAuthorization();
 app.MapAuthEndpoints();
 app.MapStudyTaskEndpoints();
 app.MapNotificationEndpoints();
+app.MapFileEndpoints();
 app.MapReportEndpoints();
 app.MapProgressHistoryEndpoints();
 app.MapGraphCatalogEndpoints();
