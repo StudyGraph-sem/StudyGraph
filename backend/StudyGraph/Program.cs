@@ -193,6 +193,12 @@ if (rabbitMq.Enabled)
 }
 var app = builder.Build();
 
+if (builder.Configuration.GetValue("Database:MigrateOnly", false))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
+    return;
+}
 
 
 if (app.Environment.IsDevelopment())
