@@ -65,14 +65,16 @@ function printReport() {
     </div>
   </section>
   <section class="card no-print" aria-label="Выбор роадмапа для отчёта">
-    <label for="report-roadmap">Роадмап</label>
-    <select id="report-roadmap" v-model="roadmapId" :disabled="scopes.loading.value || downloading">
-      <option value="">Все мои роадмапы</option>
-      <option v-if="!knownScope" :value="roadmapId">Выбранный роадмап</option>
-      <option v-for="roadmap in roadmaps" :key="roadmap.id" :value="roadmap.id">
-        {{ roadmap.title }}
-      </option>
-    </select>
+    <div class="report-scope">
+      <label for="report-roadmap">Роадмап</label>
+      <select id="report-roadmap" v-model="roadmapId" :disabled="scopes.loading.value || downloading">
+        <option value="">Все мои роадмапы</option>
+        <option v-if="!knownScope" :value="roadmapId">Выбранный роадмап</option>
+        <option v-for="roadmap in roadmaps" :key="roadmap.id" :value="roadmap.id">
+          {{ roadmap.title }}
+        </option>
+      </select>
+    </div>
     <p class="muted">
       Диаграммы, PDF и печать используют выбранный роадмап. Задачи показаны отдельно для всего
       аккаунта.
@@ -90,3 +92,7 @@ function printReport() {
   <p v-if="downloadError" class="notice error-notice no-print" role="alert">{{ downloadError }}</p>
   <ReportDocument v-if="data && current" :report="data" />
 </template>
+
+<style scoped>
+.report-scope{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+</style>
