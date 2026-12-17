@@ -17,6 +17,8 @@ public class AppDbContext : DbContext
     public DbSet<Note> Notes => Set<Note>();
     public DbSet<FileAsset> FileAssets => Set<FileAsset>();
     public DbSet<NoteFile> NoteFiles => Set<NoteFile>();
+    public DbSet<CustomFieldDefinition> CustomFieldDefinitions => Set<CustomFieldDefinition>();
+    public DbSet<CustomFieldValue> CustomFieldValues => Set<CustomFieldValue>();
     public DbSet<Subject> Subjects => Set<Subject>();
     public DbSet<Roadmap> Roadmaps => Set<Roadmap>();
     public DbSet<Topic> Topics => Set<Topic>();

@@ -24,6 +24,56 @@ namespace StudyGraph.Infrastructure.Persistence.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "subject_visibility", new[] { "private", "public", "unlisted" });
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("StudyGraph.Domain.Entities.CustomFieldDefinition", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("TopicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TopicId");
+
+                    b.ToTable("custom_field_definitions", (string)null);
+                });
+
+            modelBuilder.Entity("StudyGraph.Domain.Entities.CustomFieldValue", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CustomFieldDefinitionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("NoteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomFieldDefinitionId");
+
+                    b.HasIndex("NoteId", "CustomFieldDefinitionId")
+                        .IsUnique();
+
+                    b.ToTable("custom_field_values", (string)null);
+                });
+
             modelBuilder.Entity("StudyGraph.Domain.Entities.DeadlineNotification", b =>
                 {
                     b.Property<Guid>("Id")
@@ -499,6 +549,30 @@ namespace StudyGraph.Infrastructure.Persistence.Migrations
                     b.HasKey("UserId");
 
                     b.ToTable("user_notification_settings", (string)null);
+                });
+
+            modelBuilder.Entity("StudyGraph.Domain.Entities.CustomFieldDefinition", b =>
+                {
+                    b.HasOne("StudyGraph.Domain.Entities.Graph.Topic", null)
+                        .WithMany()
+                        .HasForeignKey("TopicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("StudyGraph.Domain.Entities.CustomFieldValue", b =>
+                {
+                    b.HasOne("StudyGraph.Domain.Entities.CustomFieldDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("CustomFieldDefinitionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("StudyGraph.Domain.Entities.Note", null)
+                        .WithMany()
+                        .HasForeignKey("NoteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("StudyGraph.Domain.Entities.DeadlineNotification", b =>

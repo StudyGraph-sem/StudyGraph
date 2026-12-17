@@ -133,6 +133,8 @@ if (builder.Configuration.GetValue("Notifications:WorkerEnabled", true))
 
 builder.Services.AddScoped<INoteRepository, NoteRepository>();
 builder.Services.AddScoped<INoteService, NoteService>();
+builder.Services.AddScoped<ICustomFieldRepository, CustomFieldRepository>();
+builder.Services.AddScoped<ICustomFieldService, CustomFieldService>();
 builder.Services.AddScoped<ITopicAccessRepository, TopicAccessRepository>();
 builder.Services.AddScoped<ITopicAccessService, TopicAccessService>();
 builder.Services.AddScoped<IGraphCatalogRepository, GraphCatalogRepository>();
@@ -209,6 +211,7 @@ app.MapProgressHistoryEndpoints();
 app.MapGraphCatalogEndpoints();
 app.MapGraphTopicEndpoints();
 app.MapNoteEndpoints();
+app.MapCustomFieldEndpoints();
 app.MapTopicChatEndpoints();
 
 app.MapGet("/api/health", () =>
