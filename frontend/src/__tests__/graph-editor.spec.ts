@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { ApiError } from '@/api/http'
+import { createPinia } from 'pinia'
 import RoadmapGraphView from '@/views/RoadmapGraphView.vue'
 import type { RoadmapGraph, Topic } from '@/types/graph'
 
@@ -20,7 +21,7 @@ const child = makeTopic('child', 'HTTP', { level: 2, positionX: 12, positionY: 1
 function example(): RoadmapGraph {
   return { roadmapId: 'roadmap', topics: [{ ...parent }, { ...child }], links: [{ roadmapId: 'roadmap', parentTopicId: 'parent', childTopicId: 'child' }], isCompleted: false }
 }
-function render() { return mount(RoadmapGraphView, { global: { stubs: { RouterLink: { name: 'RouterLink', props: ['to'], template: '<a :href="to"><slot /></a>' } } } }) }
+function render() { return mount(RoadmapGraphView, { global: { plugins: [createPinia()], stubs: { RouterLink: { name: 'RouterLink', props: ['to'], template: '<a :href="to"><slot /></a>',} } } }) }
 beforeEach(() => {
   vi.resetAllMocks()
   api.roadmap.mockResolvedValue({ id: 'roadmap', subjectId: 'subject', title: 'Backend', description: null })
